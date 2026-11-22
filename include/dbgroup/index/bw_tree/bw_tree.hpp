@@ -69,7 +69,7 @@ class BwTree
 
   using KeyWOPtr = std::remove_pointer_t<Key>;
   using PageID = uint64_t;
-  using DeltaPage = component::DeltaPage;
+  using DeltaPage = component::DeltaPage<!IsVarLenData<Key>() && !IsVarLenData<Payload>()>;
   using DeltaRC = component::DeltaRC;
   using DeltaType = component::DeltaType;
   using Header_t = component::PageHeader<Key, Comp>;
@@ -353,7 +353,7 @@ class BwTree
       // check target record's existence and get a head pointer
       auto [head, existence] = GetHeadWithKeyCheck(key, stack);
       if (existence == DeltaRC::kRecordFound) {
-        tls_delta_page_.reset(insert_d);
+        ReleaseRecPage(insert_d);
         if (old != nullptr) {
           ReadPayload(key, stack, old);
         }
@@ -408,7 +408,7 @@ class BwTree
       auto [head, existence] = GetHeadWithKeyCheck(key, stack);
       if (existence == DeltaRC::kRecordNotFound) {
         rc = kKeyNotExist;
-        tls_delta_page_.reset(modify_d);
+        ReleaseRecPage(modify_d);
         break;
       }
 
@@ -456,7 +456,7 @@ class BwTree
       auto [head, existence] = GetHeadWithKeyCheck(key, stack);
       if (existence == DeltaRC::kRecordNotFound) {
         rc = kKeyNotExist;
-        tls_delta_page_.reset(delete_d);
+        ReleaseRecPage(delete_d);
         break;
       }
 
@@ -705,10 +705,31 @@ class BwTree
   GetRecPage()  //
       -> void*
   {
-    if (tls_delta_page_) return tls_delta_page_.release();
+    if constexpr (DeltaPage::kReusePages) {
+      // reuse delta records only for fixed-length keys/payloads
+      if (tls_delta_page_) return tls_delta_page_.release();
+      auto* page = gc_.template GetPageIfPossible<DeltaPage>();
+      if (page != nullptr) return page;
+    }
+    return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
+  }
 
-    auto* page = gc_.template GetPageIfPossible<DeltaPage>();
-    return (page == nullptr) ? (::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize)) : page;
+  /**
+   * @brief Release a memory region for an unused (i.e., not installed) delta record.
+   *
+   * For fixed-length keys/payloads, this function retains the region for the next
+   * delta record in this thread.
+   *
+   * @param page a memory region to be released.
+   */
+  void
+  ReleaseRecPage(void* page)
+  {
+    if constexpr (DeltaPage::kReusePages) {
+      tls_delta_page_.reset(page);
+    } else {
+      ::dbgroup::memory::Release<DeltaPage>(page);
+    }
   }
 
   /**
@@ -727,7 +748,7 @@ class BwTree
     while (garbage->GetDeltaType() != DeltaType::kNotDelta) {
       // register this delta record with GC
       const auto* rec = static_cast<const Delta_t*>(garbage);
-      gc_.AddGarbage<DeltaPage>(rec);
+      gc_.template AddGarbage<DeltaPage>(rec);
 
       // if the delta record is merge-delta, delete the merged sibling node
       if (rec->GetDeltaType() == DeltaType::kMerge) {
@@ -1461,7 +1482,7 @@ class BwTree
       // check the current node is a root node
       if (stack.empty()) {
         if (TryRootSplit(entry_d, l_pid)) {
-          tls_delta_page_.reset(entry_d);
+          ReleaseRecPage(entry_d);
           return;
         }
         SearchTargetNode(stack, key, r_pid);
@@ -1532,7 +1553,7 @@ class BwTree
     auto* remove_d = new (GetRecPage()) Delta_t{removed_node->IsLeaf()};
     const auto rem_pid = stack.back();
     if (!mapping_table_.CASStrong(rem_pid, head, remove_d)) {
-      tls_delta_page_.reset(remove_d);
+      ReleaseRecPage(remove_d);
       return false;
     }
     stack.pop_back();  // remove the child node
@@ -1618,7 +1639,7 @@ class BwTree
       auto [head, rc] = GetHeadForMerge(del_key, sib_key, stack);
       if (rc == DeltaRC::kAbortMerge) {
         // the leftmost nodes cannot be merged
-        tls_delta_page_.reset(delete_d);
+        ReleaseRecPage(delete_d);
         return nullptr;
       }
 
@@ -1799,7 +1820,7 @@ class BwTree
   /// a garbage collector of base nodes and delta records.
   NodeGC_t gc_{};
 
-  /// a thread-local delta-record page to reuse
+  /// a thread-local delta-record page to reuse (only for fixed-length keys/payloads)
   inline static thread_local std::unique_ptr<void, std::function<void(void*)>>  //
       tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};          // NOLINT
 };

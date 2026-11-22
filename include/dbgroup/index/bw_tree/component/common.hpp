@@ -91,10 +91,12 @@ constexpr uintptr_t kNullPtr = 0;
 /**
  * @brief A struct for representing GC delta pages.
  *
+ * @tparam kReuse a flag for reusing pages (only for fixed-length keys/payloads).
  */
+template <bool kReuse>
 struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarget {
-  // reuse pages
-  static constexpr bool kReusePages = true;
+  /// @brief Reuse pages only if delta records have the same layout.
+  static constexpr bool kReusePages = kReuse;
 };
 
 /*######################################################################################
