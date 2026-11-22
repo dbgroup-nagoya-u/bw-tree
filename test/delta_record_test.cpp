@@ -16,6 +16,7 @@
 
 // C++ standard libraries
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <random>
 #include <vector>
@@ -28,22 +29,6 @@
 
 // local sources
 #include "bw_tree/component/varlen/delta_record.hpp"
-
-namespace dbgroup::index::bw_tree
-{
-/**
- * @brief Use CString as variable-length data in tests.
- *
- */
-template <>
-constexpr auto
-IsVarLenData<char*>()  //
-    -> bool
-{
-  return true;
-}
-
-}  // namespace dbgroup::index::bw_tree
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -129,7 +114,8 @@ class DeltaRecordFixture : public testing::Test
       -> std::unique_ptr<Delta_t>
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto* raw_p = new (GetPage()) Delta_t{type, key, key_len, payload};
+    auto* raw_p = new (GetPage())
+        Delta_t{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
     return std::unique_ptr<Delta_t>{raw_p};
   }
 
@@ -160,7 +146,7 @@ class DeltaRecordFixture : public testing::Test
       const Key& key)
   {
     EXPECT_TRUE(delta->HasSameKey(key));
-    EXPECT_TRUE(::dbgroup::index::test::IsEqual<KeyComp>(key, delta->GetKey()));
+    EXPECT_TRUE(::dbgroup::index::IsEqual<KeyComp>(key, delta->GetKey()));
   }
 
   static auto
@@ -197,7 +183,7 @@ class DeltaRecordFixture : public testing::Test
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(type, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
-    EXPECT_TRUE(::dbgroup::index::test::IsEqual<PayComp>(payload, act_pay));
+    EXPECT_TRUE(::dbgroup::index::IsEqual<PayComp>(payload, act_pay));
 
     CheckLowKey(delta, key);
   }
@@ -296,19 +282,17 @@ using UInt4 = ::dbgroup::index::test::UInt4;
 using Int8 = ::dbgroup::index::test::Int8;
 using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
-using Original = ::dbgroup::index::test::Original;
 
 template <class K, class C>
 using VarLenRecord = varlen::DeltaRecord<K, C>;
 
-using TestTargets = ::testing::Types<          //
-    Target<VarLenRecord, UInt8, UInt8>,        // fixed-length keys
-    Target<VarLenRecord, UInt4, UInt8>,        // small keys
-    Target<VarLenRecord, UInt8, UInt4>,        // small payloads
-    Target<VarLenRecord, UInt4, UInt4>,        // small keys/payloads
-    Target<VarLenRecord, Var, UInt8>,          // variable-length keys
-    Target<VarLenRecord, Ptr, Ptr>,            // pointer key/payload
-    Target<VarLenRecord, Original, Original>,  // original type key/payload
+using TestTargets = ::testing::Types<    //
+    Target<VarLenRecord, UInt8, UInt8>,  // fixed-length keys
+    Target<VarLenRecord, UInt4, UInt8>,  // small keys
+    Target<VarLenRecord, UInt8, UInt4>,  // small payloads
+    Target<VarLenRecord, UInt4, UInt4>,  // small keys/payloads
+    Target<VarLenRecord, Var, UInt8>,    // variable-length keys
+    Target<VarLenRecord, Ptr, Ptr>       // pointer key/payload
     >;
 TYPED_TEST_SUITE(DeltaRecordFixture, TestTargets);
 

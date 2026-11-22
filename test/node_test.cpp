@@ -27,22 +27,6 @@
 // local sources
 #include "bw_tree/component/varlen/node.hpp"
 
-namespace dbgroup::index::bw_tree
-{
-/**
- * @brief Use CString as variable-length data in tests.
- *
- */
-template <>
-constexpr auto
-IsVarLenData<char*>()  //
-    -> bool
-{
-  return true;
-}
-
-}  // namespace dbgroup::index::bw_tree
-
 namespace dbgroup::index::bw_tree::component::test
 {
 /*######################################################################################
@@ -126,19 +110,17 @@ using UInt4 = ::dbgroup::index::test::UInt4;
 using Int8 = ::dbgroup::index::test::Int8;
 using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
-using Original = ::dbgroup::index::test::Original;
 
 template <class K, class C>
 using VarLenNode = varlen::Node<K, C>;
 
-using TestTargets = ::testing::Types<        //
-    Target<VarLenNode, UInt8, UInt8>,        // fixed-length keys
-    Target<VarLenNode, UInt4, UInt8>,        // small keys
-    Target<VarLenNode, UInt8, UInt4>,        // small payloads
-    Target<VarLenNode, UInt4, UInt4>,        // small keys/payloads
-    Target<VarLenNode, Var, UInt8>,          // variable-length keys
-    Target<VarLenNode, Ptr, Ptr>,            // pointer key/payload
-    Target<VarLenNode, Original, Original>,  // original type key/payload
+using TestTargets = ::testing::Types<  //
+    Target<VarLenNode, UInt8, UInt8>,  // fixed-length keys
+    Target<VarLenNode, UInt4, UInt8>,  // small keys
+    Target<VarLenNode, UInt8, UInt4>,  // small payloads
+    Target<VarLenNode, UInt4, UInt4>,  // small keys/payloads
+    Target<VarLenNode, Var, UInt8>,    // variable-length keys
+    Target<VarLenNode, Ptr, Ptr>       // pointer key/payload
     >;
 TYPED_TEST_SUITE(NodeFixture, TestTargets);
 

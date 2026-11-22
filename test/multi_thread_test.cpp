@@ -17,8 +17,12 @@
 // the corresponding header
 #include "bw_tree/bw_tree.hpp"
 
+// external libraries
+#include <gtest/gtest.h>
+
 // our libraries
-#include <dbgroup/index_fixtures/index_fixture.hpp>
+#include <dbgroup/index_fixtures/common.hpp>
+#include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>  // IWYU pragma: keep
 
 namespace dbgroup::index::test
 {
@@ -27,37 +31,23 @@ namespace dbgroup::index::test
  *####################################################################################*/
 
 template <class K, class V, class C>
-using BwTreeVarLen = ::dbgroup::index::bw_tree::BwTreeVarLen<K, V, C>;
+using Index = ::dbgroup::index::bw_tree::BwTree<K, V, C>;
 
-using TestTargets = ::testing::Types<            //
-    IndexInfo<BwTreeVarLen, UInt8, UInt8>,       // fixed-length keys
-    IndexInfo<BwTreeVarLen, UInt4, UInt8>,       // small keys
-    IndexInfo<BwTreeVarLen, UInt8, UInt4>,       // small payloads
-    IndexInfo<BwTreeVarLen, UInt4, UInt4>,       // small keys/payloads
-    IndexInfo<BwTreeVarLen, Var, UInt8>,         // variable-length keys
-    IndexInfo<BwTreeVarLen, Ptr, Ptr>,           // pointer keys/payloads
-    IndexInfo<BwTreeVarLen, Original, Original>  // original class keys/payloads
+using TestTargets = ::testing::Types<  //
+    IndexInfo<Index, UInt8, UInt8>,    // fixed-length keys
+    IndexInfo<Index, UInt4, UInt8>,    // small keys
+    IndexInfo<Index, Var, UInt8>,      // varlen keys
+    IndexInfo<Index, UInt8, UInt4>,    // small payloads
+    IndexInfo<Index, UInt8, UInt16>,   // long payloads
+    IndexInfo<Index, UInt8, VarPay>,   // varlen payloads
+    IndexInfo<Index, Var, VarPay>      // varlen keys/payloads
     >;
-TYPED_TEST_SUITE(IndexFixture, TestTargets);
+TYPED_TEST_SUITE(IndexMultiThreadFixture, TestTargets);
 
 /*######################################################################################
  * Unit test definitions
  *####################################################################################*/
 
-#include <dbgroup/index_fixtures/index_fixture_test_definitions.hpp>
-
-TYPED_TEST(IndexFixture, CollectStatisticalDataReturnsReasonableValues)
-{
-  TestFixture::PrepareData();
-
-  TestFixture::FillIndex();
-  const auto& stat_data = TestFixture::index_->CollectStatisticalData();
-  for (size_t level = 0; level < stat_data.size(); ++level) {
-    const auto& [node_num, actual_usage, virtual_usage] = stat_data.at(level);
-    EXPECT_LE(actual_usage, virtual_usage);
-  }
-
-  TestFixture::DestroyData();
-}
+#include <dbgroup/index_fixtures/index_fixture_multi_thread_test_definitions.hpp>
 
 }  // namespace dbgroup::index::test

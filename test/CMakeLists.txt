@@ -50,6 +50,10 @@ if(DBGROUP_SANITIZER_FLAGS)
   endforeach()
 endif()
 
+# disable tests for not implemented APIs
+set(DBGROUP_TEST_DISABLE_RECORD_MERGING ON CACHE BOOL "" FORCE)
+set(DBGROUP_TEST_DISABLE_SCAN_VERIFIER_TEST ON CACHE BOOL "" FORCE)
+
 # overwrite variable data size (used for both keys and payloads)
 set(
   DBGROUP_TEST_MAX_VARLEN_DATA_SIZE
@@ -94,5 +98,6 @@ ADD_DBGROUP_TEST("mapping_table_test")
 ADD_DBGROUP_TEST("metadata_test")
 ADD_DBGROUP_TEST("delta_record_test")
 ADD_DBGROUP_TEST("node_test")
-ADD_DBGROUP_TEST("bw_tree_varlen_test")
-ADD_DBGROUP_TEST("bw_tree_varlen_multi_thread_test")
+ADD_DBGROUP_TEST("single_thread_test")
+# TODO: enable after supporting concurrency control
+# ADD_DBGROUP_TEST("multi_thread_test")
