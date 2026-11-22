@@ -92,6 +92,8 @@
     "Arulraj",
     "bugprone",
     "bulkload",
+    "bulkloaded",
+    "bulkloading",
     "BW_TREE",
     "Constexpr",
     "cppcoreguidelines",
@@ -129,8 +131,8 @@
     "STREQUAL",
     "Sugiura",
     "tsan",
-    "VARLEN",
     "varlen",
+    "VARLEN",
     "Warray",
     "Wextra",
     "Wzero"

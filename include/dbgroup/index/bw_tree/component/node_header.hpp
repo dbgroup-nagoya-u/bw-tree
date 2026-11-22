@@ -240,7 +240,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    *
    * NOTE: This function assumes that the given key must be in the range of this node.
    * If the given key is greater than the highest key of this node, this function will
-   * returns incorrect results.
+   * return incorrect results.
    *
    * @param key a target key.
    * @return the pair of record's existence and the searched position.
@@ -378,7 +378,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param iter_end the end position of target records.
    * @param prev_node a left sibling node.
    * @param this_pid the logical ID of a this node.
-   * @param nodes the container of construcred nodes.
+   * @param nodes the container of constructed nodes.
    * @param is_inner a flag for indicating inner nodes.
    * @param page_size the page size of nodes.
    */

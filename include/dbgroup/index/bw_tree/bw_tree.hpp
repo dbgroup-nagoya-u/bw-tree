@@ -119,7 +119,7 @@ class BwTree
    * @brief Construct a new BwTree object.
    *
    * @param page_size the page size for each node.
-   * @param gc_interval_ms GC internal [ms] (default: 10ms).
+   * @param gc_interval_ms GC interval [ms] (default: 10ms).
    * @param gc_thread_num the number of GC threads (default: 1).
    * @throws std::invalid_argument if the page size is invalid.
    */
@@ -478,7 +478,7 @@ class BwTree
    *##########################################################################*/
 
   /**
-   * @brief Bulkload specified kay/payload pairs.
+   * @brief Bulkload specified key/payload pairs.
    *
    * This function loads the given entries into this index, assuming that the entries
    * are given as a vector of key/payload pairs (or the tuples key/payload/key-length
@@ -515,9 +515,9 @@ class BwTree
         p.set_value(BulkloadWithSingleThread<Entry>(iter, n));
       };
 
-      // create threads to construct partial BzTrees
+      // create threads to construct partial Bw-trees
       for (size_t i = 0; i < thread_num; ++i) {
-        // create a partial BzTree
+        // create a partial Bw-tree
         BulkPromise p{};
         futures.emplace_back(p.get_future());
         const size_t n = (rec_num + i) / thread_num;
@@ -1346,7 +1346,7 @@ class BwTree
   /**
    * @brief Consolidate a given node.
    *
-   * @param[in] head the head pointer of a terget node.
+   * @param[in] head the head pointer of a target node.
    * @param[out] new_node a consolidated node (or a split-left node).
    * @param[out] r_node a split-right node if splitting is needed.
    * @return the status of a consolidation result.
@@ -1518,7 +1518,7 @@ class BwTree
   /**
    * @brief Perform splitting a root node.
    *
-   * @param entry_d a insert-entry delta record.
+   * @param entry_d an insert-entry delta record.
    * @param old_pid a logical node ID of an old root node.
    * @retval true if splitting succeeds.
    * @retval false otherwise.
@@ -1572,7 +1572,7 @@ class BwTree
     const auto& del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), del_key_len);
     auto* delete_d = TryDeleteIndexEntry(removed_node, del_key, del_key_len, stack);
     if (!delete_d) {
-      // check this tree should be shrinked
+      // check this tree should be shrunk
       if (!TryRemoveRoot(removed_node, rem_pid, stack)) {
         // merging has failed, but consolidation succeeds
         mapping_table_.Store(rem_pid, removed_node);
@@ -1680,7 +1680,7 @@ class BwTree
       std::vector<PageID>& stack)  //
       -> bool
   {
-    // check a given node can be shrinked
+    // check a given node can be shrunk
     if (!stack.empty() || root->GetRecordCount() > 1 || root->IsLeaf()) return false;
 
     // shrink the tree by removing a useless root node
@@ -1700,7 +1700,7 @@ class BwTree
    *##########################################################################*/
 
   /**
-   * @brief Bulkload specified kay/payload pairs with a single thread.
+   * @brief Bulkload specified key/payload pairs with a single thread.
    *
    * Note that this function does not create a root node. The main process must create a
    * root node by using the nodes constructed by this function.

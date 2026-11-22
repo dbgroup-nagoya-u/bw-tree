@@ -138,7 +138,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Construct a new delta record for insert-entry/merging a node.
    *
-   * @param d_type a insert-entry or merge delta.
+   * @param d_type an insert-entry or merge delta.
    * @param r_node a split/merged right node.
    * @param r_pid the page ID of a split/merged right node.
    * @note The page of this record must have `GetDeltaSize(r_node)` bytes.
@@ -475,7 +475,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Set a merged-left child node to complete deleting an index-entry.
    *
-   * @param left_pid the page ID of a mereged-left child node.
+   * @param left_pid the page ID of a merged-left child node.
    */
   void
   SetSiblingPID(  //

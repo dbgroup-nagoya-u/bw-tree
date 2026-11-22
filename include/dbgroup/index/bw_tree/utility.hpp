@@ -59,7 +59,7 @@ constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
 /// Waiting for other threads if the number of delta records exceeds this threshold.
 constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
-/// The maximun size of variable-length data
+/// The maximum size of variable-length data
 constexpr size_t kMaxVarDataSize = BW_TREE_MAX_VARIABLE_DATA_SIZE;
 
 /// The maximum number of retries for preventing busy loops.

@@ -25,7 +25,7 @@ buildType:
         BW_TREE_TEST_SANITIZER: address
     release:
       short: Release
-      long: Perform optimizations and omit debugging informatin
+      long: Perform optimizations and omit debugging information
       buildType: Release
       settings:
         DBGROUP_TEST_OVERRIDE_MIMALLOC: ON

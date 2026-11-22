@@ -22,7 +22,7 @@
 
 namespace dbgroup::index::bw_tree
 {
-// forward declaratoin
+// forward declaration
 template <class K, class V, class C>
 class BwTree;
 
