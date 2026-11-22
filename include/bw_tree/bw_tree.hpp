@@ -34,7 +34,6 @@
 #include "bw_tree/component/delta_chain.hpp"
 #include "bw_tree/component/logical_ptr.hpp"
 #include "bw_tree/component/mapping_table.hpp"
-#include "bw_tree/component/record_iterator.hpp"
 #include "bw_tree/component/varlen/delta_record.hpp"
 #include "bw_tree/component/varlen/node.hpp"
 
@@ -65,12 +64,17 @@ class BwTree
   using Node_t = component::varlen::Node<Key, Comp>;
   using Delta_t = component::varlen::DeltaRecord<Key, Comp>;
   using Record = typename Delta_t::Record;
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   using RecordIterator_t = component::RecordIterator<Key, Payload, Comp>;
   friend RecordIterator_t;  // call sibling scan from iterators
+#endif
   using MappingTable_t = component::MappingTable<Node_t, Delta_t>;
   using DC = component::DeltaChain<Delta_t>;
   using ConsolidateInfo = std::pair<const void*, const void*>;
   using NodeGC_t = ::dbgroup::memory::EpochBasedGC<NodePage, DeltaPage>;
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
 
   template <class Entry>
@@ -79,6 +83,7 @@ class BwTree
   using BulkResult = std::pair<size_t, std::vector<NodeEntry>>;
   using BulkPromise = std::promise<BulkResult>;
   using BulkFuture = std::future<BulkResult>;
+#endif
 
   /*####################################################################################
    * Public constructors and assignment operators
@@ -187,6 +192,8 @@ class BwTree
     }
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Perform a range scan with given keys.
    *
@@ -232,10 +239,13 @@ class BwTree
     return RecordIterator_t{this, node, begin_pos, end_pos, end_key, is_end};
   }
 
+#endif
   /*####################################################################################
    * Public write APIs
    *##################################################################################*/
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Write (i.e., put) a given key/payload pair.
    *
@@ -287,6 +297,7 @@ class BwTree
     return kSuccess;
   }
 
+#endif
   /**
    * @brief Insert a given key/payload pair.
    *
@@ -340,6 +351,8 @@ class BwTree
     return rc;
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Update the record corresponding to a given key with a given payload.
    *
@@ -561,6 +574,7 @@ class BwTree
 
     return stat_data;
   }
+#endif
 
  private:
   /*####################################################################################
@@ -591,6 +605,8 @@ class BwTree
   /// the maximum size of delta records.
   static constexpr size_t kDeltaRecSize = Delta_t::template GetMaxDeltaSize<Payload>();
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /// the expected length of keys for bulkloading.
   static constexpr size_t kBulkKeyLen = sizeof(Key);
 
@@ -608,6 +624,7 @@ class BwTree
   static constexpr size_t kInnerNodeCap =
       (kPageSize - kHeaderLen - kBulkKeyLen) / (kInnerRecLen + kMetaLen);
 
+#endif
   /// a flag for preventing a consolidate-operation from splitting a node.
   static constexpr bool kIsScan = true;
 
@@ -699,6 +716,8 @@ class BwTree
     gc_.AddGarbage<NodePage>(reinterpret_cast<const Node_t*>(garbage));
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Collect statistical data recursively.
    *
@@ -748,6 +767,7 @@ class BwTree
     }
   }
 
+#endif
   /**
    * @brief Search a child node of the top node in a given stack.
    *
@@ -832,6 +852,8 @@ class BwTree
     }
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Search a leftmost leaf node in this tree.
    *
@@ -856,6 +878,7 @@ class BwTree
     return stack;
   }
 
+#endif
   /**
    * @brief Search a target node to trace a current node path.
    *
@@ -1067,6 +1090,8 @@ class BwTree
     }
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /*####################################################################################
    * Internal scan utilities
    *##################################################################################*/
@@ -1131,6 +1156,7 @@ class BwTree
     return RecordIterator_t{node, begin_pos, end_pos, is_end};
   }
 
+#endif
   /*####################################################################################
    * Internal structure modifications
    *##################################################################################*/
@@ -1569,6 +1595,8 @@ class BwTree
     return true;
   }
 
+// disabled until updating to the latest APIs
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /*####################################################################################
    * Internal bulkload utilities
    *##################################################################################*/
@@ -1640,6 +1668,7 @@ class BwTree
     return nodes;
   }
 
+#endif
   /*####################################################################################
    * Static assertions
    *##################################################################################*/
