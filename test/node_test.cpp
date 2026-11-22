@@ -15,17 +15,19 @@
  */
 
 // C++ standard libraries
-#include <memory>
-#include <vector>
+#include <cstddef>
+#include <new>
 
 // external libraries
 #include <gtest/gtest.h>
 
 // our libraries
+#include <dbgroup/constants.hpp>
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/node.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -56,6 +58,13 @@ class NodeFixture : public testing::Test
 
  protected:
   /*####################################################################################
+   * Internal constants
+   *##################################################################################*/
+
+  static constexpr size_t kPageSize = kDefaultPageSize;
+  static constexpr bool kIsInner = true;
+
+  /*####################################################################################
    * Setup/Teardown
    *##################################################################################*/
 
@@ -77,7 +86,13 @@ class NodeFixture : public testing::Test
   GetPage()  //
       -> void*
   {
-    return ::dbgroup::memory::Allocate<NodePage>();
+    return ::operator new(kPageSize, GetAlignValOnVirtualPages(kPageSize));
+  }
+
+  static void
+  ReleasePage(void* page)
+  {
+    ::operator delete(page, GetAlignValOnVirtualPages(kPageSize));
   }
 
   /*####################################################################################
@@ -87,13 +102,14 @@ class NodeFixture : public testing::Test
   void
   VerifyInitialRootConstructor()
   {
-    auto* raw_p = new (GetPage()) Node_t{};
-    std::unique_ptr<Node_t> node{raw_p};
+    auto* node = new (GetPage()) Node_t{!kIsInner, kPageSize};
 
     EXPECT_TRUE(node->IsLeaf());
     EXPECT_EQ(0, node->GetRecordCount());
     EXPECT_EQ(nullptr, node->GetNext());
     EXPECT_EQ(0, node->GetLowKeyLen());
+
+    ReleasePage(node);
   }
 
   /*####################################################################################

@@ -19,15 +19,19 @@
 
 // C++ standard libraries
 #include <array>
+#include <bit>
 #include <cassert>
 #include <functional>
 #include <future>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 // our libraries
+#include <dbgroup/constants.hpp>
 #include <dbgroup/index/utility.hpp>
 #include <dbgroup/lock/utility.hpp>
 #include <dbgroup/memory/epoch_based_gc.hpp>
@@ -62,7 +66,6 @@ class BwTree
 
   using KeyWOPtr = std::remove_pointer_t<Key>;
   using PageID = uint64_t;
-  using NodePage = component::NodePage;
   using DeltaPage = component::DeltaPage;
   using DeltaRC = component::DeltaRC;
   using DeltaType = component::DeltaType;
@@ -77,7 +80,7 @@ class BwTree
   using MappingTable = ::dbgroup::memory::MappingTable;
   using DC = component::DeltaChain<Delta_t>;
   using ConsolidateInfo = std::pair<const void*, const void*>;
-  using NodeGC_t = ::dbgroup::memory::EpochBasedGC<NodePage, DeltaPage>;
+  using NodeGC_t = ::dbgroup::memory::EpochBasedGC<DeltaPage>;
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
@@ -110,16 +113,20 @@ class BwTree
   /**
    * @brief Construct a new BwTree object.
    *
+   * @param page_size the page size for each node.
    * @param gc_interval_ms GC internal [ms] (default: 10ms).
    * @param gc_thread_num the number of GC threads (default: 1).
+   * @throws std::invalid_argument if the page size is invalid.
    */
   explicit BwTree(  //
+      const size_t page_size = kDefaultPageSize,
       const size_t gc_interval_ms = kDefaultGCTime,
       const size_t gc_thread_num = kDefaultGCThreadNum)
-      : gc_{gc_interval_ms, gc_thread_num}
+      : page_size_{VerifyPageSize(page_size)}
+      , gc_{gc_interval_ms, gc_thread_num}
   {
     // create an empty Bw-tree
-    auto* root_node = new (GetNodePage()) Node_t{};
+    auto* root_node = new (GetNodePage()) Node_t{!kIsInner, page_size_};
     const auto root_id = mapping_table_.ReservePageID();
     mapping_table_.Store(root_id, root_node);
     root_.store(root_id, std::memory_order_relaxed);
@@ -154,7 +161,7 @@ class BwTree
         if (rec->GetDeltaType() == DeltaType::kInsert && !rec->IsLeaf()) {
           pids.emplace_back(rec->template GetPayload<PageID>());  // a split-right child
         } else if (rec->GetDeltaType() == DeltaType::kMerge) {
-          ::dbgroup::memory::Release<NodePage>(rec->template GetPayload<void*>());
+          FreePage(rec->template GetPayload<void*>());
         }
         const auto* next = rec->GetNext();
         ::dbgroup::memory::Release<DeltaPage>(rec);
@@ -295,7 +302,7 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, write_d)) break;
     }
 
-    if (write_d->NeedConsolidation()) {
+    if (write_d->NeedConsolidation(delta_threshold_, page_size_)) {
       TrySMOs(write_d, stack);
     }
 
@@ -351,7 +358,7 @@ class BwTree
       // try to insert the delta record
       insert_d->SetNext(head, rec_len);
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
-        if (insert_d->NeedConsolidation()) {
+        if (insert_d->NeedConsolidation(delta_threshold_, page_size_)) {
           TrySMOs(insert_d, stack);
         }
         return true;
@@ -403,7 +410,7 @@ class BwTree
       // try to insert the delta record
       modify_d->SetNext(head, 0);
       if (mapping_table_.CAS(stack.back(), head, modify_d)) {
-        if (modify_d->NeedConsolidation()) {
+        if (modify_d->NeedConsolidation(delta_threshold_, page_size_)) {
           TrySMOs(modify_d, stack);
         }
         break;
@@ -451,7 +458,7 @@ class BwTree
       // try to insert the delta record
       delete_d->SetNext(head, -rec_len);
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
-        if (delete_d->NeedConsolidation()) {
+        if (delete_d->NeedConsolidation(delta_threshold_, page_size_)) {
           TrySMOs(delete_d, stack);
         }
         break;
@@ -666,11 +673,22 @@ class BwTree
   GetNodePage()  //
       -> Node_t*
   {
-    auto* page = gc_.template GetPageIfPossible<NodePage>();
+    auto* page = gc_.GetPageIfPossible(page_size_);
     if (page == nullptr) {
-      page = ::dbgroup::memory::Allocate<NodePage>();
+      page = ::operator new(page_size_, GetAlignValOnVirtualPages(page_size_));
     }
     return static_cast<Node_t*>(page);
+  }
+
+  /**
+   * @brief Release a memory region for a base node.
+   *
+   * @param page a page to be released.
+   */
+  void
+  FreePage(void* page) const
+  {
+    ::operator delete(page, GetAlignValOnVirtualPages(page_size_));
   }
 
   /**
@@ -712,7 +730,7 @@ class BwTree
       // if the delta record is merge-delta, delete the merged sibling node
       if (garbage->GetDeltaType() == DeltaType::kMerge) {
         auto* removed_node = garbage->template GetPayload<Node_t*>();
-        gc_.AddGarbage<NodePage>(removed_node);
+        gc_.AddGarbage(removed_node, page_size_);
       }
 
       // check the next delta record or base node
@@ -721,7 +739,7 @@ class BwTree
     }
 
     // register a base node with GC
-    gc_.AddGarbage<NodePage>(reinterpret_cast<const Node_t*>(garbage));
+    gc_.AddGarbage(garbage, page_size_);
   }
 
 // disabled until updating to the latest APIs
@@ -925,7 +943,7 @@ class BwTree
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto* head = mapping_table_.Load<Delta_t>(pid);
-        if (!head->NeedWaitSMOs()) return head;
+        if (!head->NeedWaitSMOs(page_size_)) return head;
         if (i >= kRetryNum) break;
         CPP_UTILITY_SPINLOCK_HINT
       }
@@ -1255,8 +1273,6 @@ class BwTree
       Delta_t* head,
       std::vector<PageID>& stack)
   {
-    thread_local std::unique_ptr<Node_t, std::function<void(void*)>>  //
-        tls_node{nullptr, ::dbgroup::memory::Release<NodePage>};
     Node_t* r_node = nullptr;
 
     // recheck other threads have modifed this delta chain
@@ -1264,7 +1280,7 @@ class BwTree
     if (head != mapping_table_.Load<Delta_t>(pid)) return;
 
     // prepare a consolidated node
-    auto* new_node = (tls_node) ? tls_node.release() : GetNodePage();
+    auto* new_node = GetNodePage();
     switch (TryConsolidate(head, new_node, r_node)) {
       case kTrySplit:
         // we use fixed-length pages, and so splitting a node must succeed
@@ -1273,7 +1289,7 @@ class BwTree
 
       case kTryMerge:
         if (!TryMerge(head, new_node, stack)) {
-          tls_node.reset(new_node);
+          FreePage(new_node);
           return;
         }
         break;
@@ -1282,7 +1298,7 @@ class BwTree
       default:
         // install a consolidated node
         if (!mapping_table_.CASStrong(pid, head, new_node)) {
-          tls_node.reset(new_node);
+          FreePage(new_node);
           return;
         }
         break;
@@ -1308,7 +1324,7 @@ class BwTree
       -> SMOsRC
   {
     thread_local std::vector<const void*> nodes{};
-    nodes.reserve(kDeltaRecordThreshold);
+    nodes.reserve(delta_threshold_);
     nodes.clear();
     auto&& records = CreateTempRecords();
 
@@ -1317,13 +1333,13 @@ class BwTree
 
     // check whether splitting is needed
     const auto node_size = head->GetNodeSize();
-    const auto do_split = !is_scan && node_size > kPageSize;
+    const auto do_split = !is_scan && node_size > page_size_;
 
     // consolidate a target node
     const auto is_inner = !(head->IsLeaf());
-    new (new_node) Node_t{is_inner};
+    new (new_node) Node_t{is_inner, page_size_};
     if (do_split) {
-      r_node = new (GetNodePage()) Node_t{is_inner};
+      r_node = new (GetNodePage()) Node_t{is_inner, page_size_};
     }
     if (is_inner) {
       Consolidate<PageID>(new_node, r_node, nodes, records, rec_num, is_scan);
@@ -1332,7 +1348,7 @@ class BwTree
     }
 
     if (do_split) return kTrySplit;
-    if (node_size <= kMinNodeSize) return kTryMerge;
+    if (node_size <= min_node_size_) return kTryMerge;
     return kConsolidate;
   }
 
@@ -1361,7 +1377,7 @@ class BwTree
     auto* l_node = (r_node != nullptr) ? new_node : nullptr;
 
     // perform merge-sort to consolidate a node
-    size_t offset = kPageSize * (is_scan ? 2 : 1);
+    size_t offset = static_cast<size_t>(page_size_) * (is_scan ? 2 : 1);
     size_t j = 0;
     for (int64_t k = nodes.size() - 1; k >= 0; --k) {
       const auto* node = reinterpret_cast<const Node_t*>(nodes[k]);
@@ -1370,27 +1386,31 @@ class BwTree
       // check a null key for inner nodes
       size_t i = 0;
       if (!node->IsLeaf() && node->IsLeftmost()) {
-        offset = Node_t::template CopyRecordFrom<T>(new_node, node, i++, offset, r_node);
+        offset =
+            Node_t::template CopyRecordFrom<T>(new_node, node, i++, offset, r_node, page_size_);
       }
       for (; i < node_rec_num; ++i) {
         // copy new records
         const auto& node_key = node->GetKey(i);
         for (; j < new_rec_num && Comp{}(arr[j].key, node_key); ++j) {
-          offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j].ptr, offset, r_node);
+          offset =
+              Node_t::template CopyRecordFrom<T>(new_node, arr[j].ptr, offset, r_node, page_size_);
         }
 
         // check a new record is updated one
         if (j < new_rec_num && !Comp{}(node_key, arr[j].key)) {
-          offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j++].ptr, offset, r_node);
+          offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j++].ptr, offset, r_node,
+                                                      page_size_);
         } else {
-          offset = Node_t::template CopyRecordFrom<T>(new_node, node, i, offset, r_node);
+          offset =
+              Node_t::template CopyRecordFrom<T>(new_node, node, i, offset, r_node, page_size_);
         }
       }
     }
 
     // copy remaining new records
     for (; j < new_rec_num; ++j) {
-      offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j].ptr, offset, r_node);
+      offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j].ptr, offset, r_node, page_size_);
     }
 
     // copy the lowest/highest keys
@@ -1407,7 +1427,7 @@ class BwTree
     }
 
     if (is_scan) {
-      new_node->SetNodeSizeForScan();
+      new_node->SetNodeSizeForScan(page_size_);
     }
   }
 
@@ -1458,7 +1478,7 @@ class BwTree
         // try to insert the index-entry delta record
         entry_d->SetNext(head, rec_len);
         if (mapping_table_.CAS(stack.back(), head, entry_d)) {
-          if (entry_d->NeedConsolidation()) {
+          if (entry_d->NeedConsolidation(delta_threshold_, page_size_)) {
             TrySMOs(entry_d, stack);
           }
           return;
@@ -1485,7 +1505,7 @@ class BwTree
 
     // create a new root node
     const auto* entry_delta_n = reinterpret_cast<const Node_t*>(entry_d);
-    auto* new_root = new (GetNodePage()) Node_t{entry_delta_n, old_pid};
+    auto* new_root = new (GetNodePage()) Node_t{entry_delta_n, old_pid, page_size_};
     const auto new_pid = mapping_table_.ReservePageID();
     mapping_table_.Store(new_pid, new_root);
 
@@ -1559,7 +1579,7 @@ class BwTree
         merge_d->SetNext(sib_head, diff);
         if (mapping_table_.CAS(stack.back(), sib_head, merge_d)) {
           delete_d->SetSiblingPID(stack.back());  // set a shortcut
-          if (merge_d->NeedConsolidation()) {
+          if (merge_d->NeedConsolidation(delta_threshold_, page_size_)) {
             TrySMOs(merge_d, stack);
           }
           if constexpr (IsVarLenData<Key>()) {
@@ -1611,7 +1631,7 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, delete_d)) break;
     }
 
-    if (delete_d->NeedConsolidation()) {
+    if (delete_d->NeedConsolidation(delta_threshold_, page_size_)) {
       TrySMOs(delete_d, stack);
     }
     return delete_d;
@@ -1720,6 +1740,38 @@ class BwTree
 
 #endif
   /*####################################################################################
+   * Internal verifiers
+   *##################################################################################*/
+
+  /**
+   * @brief Verify a given page size.
+   *
+   * @param page_size the page size for each node.
+   * @return the verified page size.
+   * @throws std::invalid_argument if the page size is invalid.
+   * @note This function is called in the member initializer list so that the
+   * page size is verified before initializing the other members.
+   */
+  [[nodiscard]]
+  static auto
+  VerifyPageSize(              //
+      const size_t page_size)  //
+      -> uint32_t
+  {
+    if (page_size < k512 || k64Ki < page_size || !std::has_single_bit(page_size)) {
+      throw std::invalid_argument{"The page size must be 512, 1024, 2048, ..., or 65536."};
+    }
+    if (page_size / 4 < kMaxKeyLen + kMaxPayLen) {
+      throw std::invalid_argument{"The page size is too small for keys and payloads."};
+    }
+    const auto threshold = GetDeltaRecordThreshold(page_size);
+    if (threshold == 0 || kMaxDeltaRecordNum < threshold) {
+      throw std::invalid_argument{"The threshold of delta records is out of range."};
+    }
+    return static_cast<uint32_t>(page_size);
+  }
+
+  /*####################################################################################
    * Static assertions
    *##################################################################################*/
 
@@ -1729,18 +1781,24 @@ class BwTree
   // target payloads must be trivially copyable.
   static_assert(IsTriviallyCopyable<Payload>());
 
-  // node pages have sufficient capacity for records.
-  static_assert(kMaxKeyLen + kMaxPayLen <= kPageSize / 4);
-
   /*####################################################################################
    * Internal member variables
    *##################################################################################*/
+
+  /// the page size for each node.
+  const uint32_t page_size_{};
+
+  /// the number of delta records for invoking consolidation.
+  const size_t delta_threshold_{GetDeltaRecordThreshold(page_size_)};
+
+  /// the size threshold for invoking a merge-operation.
+  const size_t min_node_size_{GetMinNodeSize(page_size_)};
 
   /// a root node of this Bw-tree.
   std::atomic_uint64_t root_{};
 
   /// a table to map logical IDs with physical pointers.
-  MappingTable mapping_table_{kPageSize};
+  MappingTable mapping_table_{page_size_};
 
   /// a garbage collector of base nodes and delta records.
   NodeGC_t gc_{};

@@ -84,27 +84,9 @@ constexpr size_t kCacheAlign = kCacheLineSize - 1;
 /// the NULL value for uintptr_t
 constexpr uintptr_t kNullPtr = 0;
 
-/// leave free space for later modifications.
-constexpr size_t kNodeCapacityForBulkLoading = kPageSize * 0.9;
-
-/// The alignment size for internal pages.
-constexpr size_t kPageAlign = kPageSize < kVMPageSize ? kPageSize : kVMPageSize;
-
 /*######################################################################################
  * Internal utility classes
  *####################################################################################*/
-
-/**
- * @brief A dummy struct for representing internal pages.
- *
- */
-struct alignas(kPageAlign) NodePage : public ::dbgroup::memory::DefaultTarget {
-  // reuse pages
-  static constexpr bool kReusePages = true;
-
-  /// @brief A dummy member variable to ensure the page size.
-  uint8_t dummy[kPageSize];
-};
 
 /**
  * @brief A struct for representing GC delta pages.

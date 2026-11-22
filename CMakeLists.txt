@@ -22,15 +22,15 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   #----------------------------------------------------------------------------#
 
   set(
-    BW_TREE_PAGE_SIZE
+    BW_TREE_DEFAULT_PAGE_SIZE
     "1024" CACHE STRING
-    "Page size in bytes."
+    "The default page size in bytes."
   )
 
   set(
     BW_TREE_DELTA_RECORD_NUM_THRESHOLD
-    "(2 * Log2(kPageSize / 256))" CACHE STRING
-    "Invoking consolidation if the number of delta records exceeds this threshold."
+    "(2 * Log2(page_size / 256))" CACHE STRING
+    "Invoking consolidation if the number of delta records exceeds this threshold (an expression of page_size)."
   )
 
   set(
@@ -41,8 +41,8 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   set(
     BW_TREE_MIN_NODE_SIZE
-    "(kPageSize / 16)" CACHE STRING
-    "Invoking a merge-operation if the size of a node becomes lower than this threshold."
+    "(page_size / 16)" CACHE STRING
+    "Invoking a merge-operation if the size of a node becomes lower than this threshold (an expression of page_size)."
   )
 
   set(
@@ -96,7 +96,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     "cxx_std_20"
   )
   target_compile_definitions(${PROJECT_NAME} INTERFACE
-    BW_TREE_PAGE_SIZE=${BW_TREE_PAGE_SIZE}
+    BW_TREE_DEFAULT_PAGE_SIZE=${BW_TREE_DEFAULT_PAGE_SIZE}
     BW_TREE_DELTA_RECORD_NUM_THRESHOLD=${BW_TREE_DELTA_RECORD_NUM_THRESHOLD}
     BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
     BW_TREE_MIN_NODE_SIZE=${BW_TREE_MIN_NODE_SIZE}

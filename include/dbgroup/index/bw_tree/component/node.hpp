@@ -67,12 +67,18 @@ class Node
    *##################################################################################*/
 
   /**
-   * @brief Construct an initial root node.
+   * @brief Construct an empty node.
    *
+   * @param is_inner a flag for indicating inner nodes.
+   * @param page_size the page size of this node.
    */
-  constexpr explicit Node(const bool is_inner = false)
+  constexpr Node(  //
+      const bool is_inner,
+      const size_t page_size)
       : is_inner_{static_cast<NodeType>(is_inner)}
       , delta_type_{kNotDelta}
+      , low_meta_{page_size, 0, 0}
+      , high_meta_{page_size, 0, 0}
   {
   }
 
@@ -81,16 +87,20 @@ class Node
    *
    * @param split_d a split-delta record.
    * @param left_pid the page ID of a split-left child.
+   * @param page_size the page size of this node.
    */
   Node(  //
       const Node* split_d,
-      const PageID left_pid)
+      const PageID left_pid,
+      const size_t page_size)
       : is_inner_{kInner}
       , delta_type_{kNotDelta}
       , rec_count_{2}
+      , low_meta_{page_size, 0, 0}
+      , high_meta_{page_size, 0, 0}
   {
     // set a split-left page
-    auto offset = SetPayload(kPageSize, left_pid);
+    auto offset = SetPayload(page_size, left_pid);
     meta_array_[0] = Metadata{offset, 0, kPtrLen};
 
     // set a split-right page
@@ -102,7 +112,7 @@ class Node
     memcpy(ShiftAddr(this, offset), split_d->GetKeyAddr(meta), key_len);
     meta_array_[1] = Metadata{offset, key_len, key_len + kPtrLen};
 
-    node_size_ += 2 * kMetaLen + kPageSize - offset;
+    node_size_ += 2 * kMetaLen + page_size - offset;
   }
 
   Node(const Node&) = delete;
@@ -259,11 +269,12 @@ class Node
   /**
    * @brief Set the size of this node for scanning.
    *
+   * @param page_size the page size of this node.
    */
   void
-  SetNodeSizeForScan()
+  SetNodeSizeForScan(const size_t page_size)
   {
-    node_size_ = 2 * kPageSize;
+    node_size_ = 2 * page_size;
   }
 
   /**
@@ -529,6 +540,7 @@ class Node
    * @param pos the position of a target record.
    * @param offset an offset to the bottom of free space.
    * @param r_node a split-right node for switching.
+   * @param page_size the page size of nodes.
    * @return an offset to the copied record.
    */
   template <class T>
@@ -538,7 +550,8 @@ class Node
       const Node* orig_node,
       const size_t pos,
       size_t offset,
-      Node*& r_node)  //
+      Node*& r_node,
+      const size_t page_size)  //
       -> size_t
   {
     const auto meta = orig_node->meta_array_[pos];
@@ -550,11 +563,11 @@ class Node
     node->meta_array_[node->rec_count_++] = Metadata{offset, meta.key_len, rec_len};
     node->node_size_ += kMetaLen + rec_len;
 
-    if (r_node != nullptr && node->node_size_ > (kPageSize - kHeaderLen) / 2) {
+    if (r_node != nullptr && node->node_size_ > (page_size - kHeaderLen) / 2) {
       // switch to the split-right node
       node = r_node;
       r_node = nullptr;
-      offset = kPageSize;
+      offset = page_size;
     }
 
     return offset;
@@ -567,6 +580,7 @@ class Node
    * @param rec_ptr a pair of original delta record and its key.
    * @param offset an offset to the bottom of free space.
    * @param r_node a split-right node for switching.
+   * @param page_size the page size of nodes.
    * @return an offset to the copied record.
    */
   template <class T>
@@ -575,7 +589,8 @@ class Node
       Node*& node,
       const void* rec_ptr,
       size_t offset,
-      Node*& r_node)  //
+      Node*& r_node,
+      const size_t page_size)  //
       -> size_t
   {
     const auto* rec = reinterpret_cast<const Node*>(rec_ptr);
@@ -590,11 +605,11 @@ class Node
       node->meta_array_[node->rec_count_++] = Metadata{offset, meta.key_len, rec_len};
       node->node_size_ += kMetaLen + rec_len;
 
-      if (r_node != nullptr && node->node_size_ > (kPageSize - kHeaderLen) / 2) {
+      if (r_node != nullptr && node->node_size_ > (page_size - kHeaderLen) / 2) {
         // switch to the split-right node
         node = r_node;
         r_node = nullptr;
-        offset = kPageSize;
+        offset = page_size;
       }
     }
 
@@ -615,6 +630,7 @@ class Node
    * @param this_pid the logical ID of a this node.
    * @param nodes the container of construcred nodes.
    * @param is_inner a flag for indicating inner nodes.
+   * @param page_size the page size of nodes.
    */
   template <class Entry>
   void
@@ -624,7 +640,8 @@ class Node
       Node* prev_node,
       PageID this_pid,
       std::vector<NodeEntry>& nodes,
-      const bool is_inner)
+      const bool is_inner,
+      const size_t page_size)
   {
     using Payload = std::tuple_element_t<1, Entry>;
 
@@ -633,7 +650,8 @@ class Node
     const auto& [leftmost_key, leftmost_key_len] = ParseKey(*iter);
 
     // extract and insert entries into this node
-    auto offset = kPageSize - kMaxKeyLen;  // reserve the space for a highest key
+    const auto capacity = page_size * 9 / 10;  // leave free space for later modifications
+    auto offset = page_size - kMaxKeyLen;      // reserve the space for a highest key
     auto node_size = kHeaderLen + kMaxKeyLen + is_leaf * kMaxKeyLen;
     for (; iter < iter_end; ++iter) {
       const auto& [key, payload, key_len, pay_len] = ParseEntry(*iter);
@@ -642,7 +660,7 @@ class Node
 
       // check whether the node has sufficient space
       node_size += total_len;
-      if (node_size > kNodeCapacityForBulkLoading) break;
+      if (node_size > capacity) break;
 
       // insert an entry into this node
       offset = SetPayload(offset, payload);
@@ -658,7 +676,7 @@ class Node
 
     // link the sibling nodes if exist
     if (prev_node != nullptr) {
-      prev_node->LinkNext(this_pid, this);
+      prev_node->LinkNext(this_pid, this, page_size);
     }
 
     nodes.emplace_back(leftmost_key, this_pid, leftmost_key_len);
@@ -671,13 +689,15 @@ class Node
    * @param left_pid the page ID of a highest border node in a left tree.
    * @param right_pid the page ID of a highest border node in a right tree.
    * @param m_table a mapping table to resolve page IDs.
+   * @param page_size the page size of nodes.
    */
   template <class MappingTable>
   static void
   LinkVerticalBorderNodes(  //
       PageID left_pid,
       PageID right_pid,
-      const MappingTable& m_table)
+      const MappingTable& m_table,
+      const size_t page_size)
   {
     if (left_pid == kNullPtr) return;
 
@@ -685,7 +705,7 @@ class Node
       auto* left_node = m_table.template Load<Node>(left_pid);
       auto* right_node = m_table.template Load<Node>(right_pid);
 
-      left_node->LinkNext(right_pid, right_node);
+      left_node->LinkNext(right_pid, right_node, page_size);
       if (left_node->is_inner_ == kLeaf) return;  // all the border nodes are linked
 
       // go down to the lower level
@@ -700,17 +720,19 @@ class Node
    * @tparam MappingTable a class for representing mapping tables.
    * @param pid the logical ID of a root node.
    * @param m_table a mapping table to resolve page IDs.
+   * @param page_size the page size of nodes.
    */
   template <class MappingTable>
   static void
   RemoveLeftmostKeys(  //
       PageID pid,
-      const MappingTable& m_table)
+      const MappingTable& m_table,
+      const size_t page_size)
   {
     while (true) {
       // remove the lowest key
       auto* node = m_table.template Load<Node>(pid);
-      node->low_meta_ = Metadata{kPageSize, 0, 0};
+      node->low_meta_ = Metadata{page_size, 0, 0};
       if (node->is_inner_ == kLeaf) return;
 
       // remove the leftmost key in a record region of an inner node
@@ -873,11 +895,13 @@ class Node
    *
    * @param right_pid the page ID of a right sibling node.
    * @param right_node the right sibling node.
+   * @param page_size the page size of nodes.
    */
   void
   LinkNext(  //
       const PageID right_pid,
-      Node* right_node)
+      Node* right_node,
+      const size_t page_size)
   {
     // set a sibling link
     next_ = right_pid;
@@ -885,7 +909,7 @@ class Node
     // copy the lowest key in the right node as a highest key in this node
     const auto low_meta = right_node->low_meta_;
     const auto key_len = low_meta.key_len;
-    const auto offset = kPageSize - key_len;
+    const auto offset = page_size - key_len;
     memcpy(ShiftAddr(this, offset), right_node->GetKeyAddr(low_meta), key_len);
     high_meta_ = Metadata{offset, key_len, key_len};
     node_size_ += key_len;
@@ -914,10 +938,10 @@ class Node
   PageID next_{kNullPtr};
 
   /// metadata of a lowest key or a first record in a delta record.
-  Metadata low_meta_{kPageSize, 0, 0};
+  Metadata low_meta_;
 
   /// metadata of a highest key.
-  Metadata high_meta_{kPageSize, 0, 0};
+  Metadata high_meta_;
 
   /// an actual data block (it starts with record metadata).
   Metadata meta_array_[0];

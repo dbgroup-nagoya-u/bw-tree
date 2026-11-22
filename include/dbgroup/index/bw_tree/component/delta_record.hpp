@@ -268,26 +268,30 @@ class DeltaRecord
   }
 
   /**
-   * @retval true if there is a delta chain.
+   * @param threshold the number of delta records for invoking consolidation.
+   * @param page_size the page size of nodes.
+   * @retval true if this delta chain should be consolidated.
    * @retval false otherwise.
    */
   [[nodiscard]] constexpr auto
-  NeedConsolidation() const  //
+  NeedConsolidation(  //
+      const size_t threshold,
+      const size_t page_size) const  //
       -> bool
   {
-    return delta_type_ != kNotDelta
-           && (rec_count_ >= kDeltaRecordThreshold || node_size_ > kPageSize);
+    return delta_type_ != kNotDelta && (rec_count_ >= threshold || node_size_ > page_size);
   }
 
   /**
-   * @retval true if there is a delta chain.
+   * @param page_size the page size of nodes.
+   * @retval true if threads should wait for other threads performing SMOs.
    * @retval false otherwise.
    */
   [[nodiscard]] constexpr auto
-  NeedWaitSMOs() const  //
+  NeedWaitSMOs(const size_t page_size) const  //
       -> bool
   {
-    return delta_type_ != kNotDelta && (rec_count_ >= kMaxDeltaRecordNum || node_size_ > kPageSize);
+    return delta_type_ != kNotDelta && (rec_count_ >= kMaxDeltaRecordNum || node_size_ > page_size);
   }
 
   /**

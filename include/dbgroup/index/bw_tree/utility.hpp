@@ -53,19 +53,10 @@ Log2(const size_t val)  //
  *####################################################################################*/
 
 /// The default page size of each node.
-constexpr size_t kPageSize = BW_TREE_PAGE_SIZE;
-
-/// The page size of virtual memory addresses.
-constexpr size_t kVMPageSize = 4096;
-
-/// The number of delta records for invoking consolidation.
-constexpr size_t kDeltaRecordThreshold = BW_TREE_DELTA_RECORD_NUM_THRESHOLD;
-
-/// The number of delta records for invoking consolidation.
-constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
+constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
 
 /// Waiting for other threads if the number of delta records exceeds this threshold.
-constexpr size_t kMinNodeSize = BW_TREE_MIN_NODE_SIZE;
+constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
 /// The maximun size of variable-length data
 constexpr size_t kMaxVarDataSize = BW_TREE_MAX_VARIABLE_DATA_SIZE;
@@ -81,6 +72,32 @@ constexpr size_t kCacheLineSize = 64;
 
 /// A sleep time for preventing busy loops [us].
 constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
+
+/**
+ * @param page_size the page size of nodes.
+ * @return the number of delta records for invoking consolidation.
+ * @note `BW_TREE_DELTA_RECORD_NUM_THRESHOLD` can be an expression of `page_size`.
+ */
+constexpr auto
+GetDeltaRecordThreshold(                      //
+    [[maybe_unused]] const size_t page_size)  //
+    -> size_t
+{
+  return BW_TREE_DELTA_RECORD_NUM_THRESHOLD;
+}
+
+/**
+ * @param page_size the page size of nodes.
+ * @return the size threshold for invoking a merge-operation.
+ * @note `BW_TREE_MIN_NODE_SIZE` can be an expression of `page_size`.
+ */
+constexpr auto
+GetMinNodeSize(                               //
+    [[maybe_unused]] const size_t page_size)  //
+    -> size_t
+{
+  return BW_TREE_MIN_NODE_SIZE;
+}
 
 }  // namespace dbgroup::index::bw_tree
 
