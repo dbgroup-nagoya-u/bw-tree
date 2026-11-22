@@ -23,7 +23,7 @@
 #include <vector>
 
 // local sources
-#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -682,10 +682,8 @@ class Node
     if (left_pid == kNullPtr) return;
 
     while (true) {
-      const auto* left_lptr = m_table.GetLogicalPtr(left_pid);
-      auto* left_node = left_lptr->template Load<Node*>();
-      const auto* right_lptr = m_table.GetLogicalPtr(right_pid);
-      auto* right_node = right_lptr->template Load<Node*>();
+      auto* left_node = m_table.template Load<Node>(left_pid);
+      auto* right_node = m_table.template Load<Node>(right_pid);
 
       left_node->LinkNext(right_pid, right_node);
       if (left_node->is_inner_ == kLeaf) return;  // all the border nodes are linked
@@ -711,8 +709,7 @@ class Node
   {
     while (true) {
       // remove the lowest key
-      const auto* lptr = m_table.GetLogicalPtr(pid);
-      auto* node = lptr->template Load<Node*>();
+      auto* node = m_table.template Load<Node>(pid);
       node->low_meta_ = Metadata{kPageSize, 0, 0};
       if (node->is_inner_ == kLeaf) return;
 

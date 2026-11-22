@@ -27,7 +27,7 @@
 #include <dbgroup/lock/utility.hpp>
 
 // local sources
-#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
 
 namespace dbgroup::index::bw_tree::component
