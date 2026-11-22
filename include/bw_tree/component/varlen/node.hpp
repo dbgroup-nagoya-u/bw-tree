@@ -306,6 +306,25 @@ class Node
   }
 
   /**
+   * @brief Copy a payload in a target record into a given buffer.
+   *
+   * @param pos the position of a target record.
+   * @param out an output buffer that has sufficient capacity.
+   * @return the length of the copied payload.
+   */
+  auto
+  CopyPayload(  //
+      const size_t pos,
+      void* out) const  //
+      -> size_t
+  {
+    const auto meta = meta_array_[pos];
+    const auto pay_len = meta.GetPayloadLength();
+    memcpy(out, GetPayloadAddr(meta), pay_len);
+    return pay_len;
+  }
+
+  /**
    * @tparam T a class of a target payload.
    * @param pos the position of a target record.
    * @retval 1st: a key in a target record.

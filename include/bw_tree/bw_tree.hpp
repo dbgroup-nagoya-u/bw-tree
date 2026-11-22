@@ -19,6 +19,7 @@
 
 // C++ standard libraries
 #include <array>
+#include <cassert>
 #include <functional>
 #include <future>
 #include <memory>
@@ -27,23 +28,29 @@
 #include <vector>
 
 // our libraries
+#include <dbgroup/index/utility.hpp>
 #include <dbgroup/lock/utility.hpp>
 #include <dbgroup/memory/epoch_based_gc.hpp>
 
 // local sources
+#include "bw_tree/component/common.hpp"
 #include "bw_tree/component/delta_chain.hpp"
 #include "bw_tree/component/logical_ptr.hpp"
 #include "bw_tree/component/mapping_table.hpp"
 #include "bw_tree/component/varlen/delta_record.hpp"
 #include "bw_tree/component/varlen/node.hpp"
+#include "bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree
 {
 /**
  * @brief A class for representing Bw-trees.
  *
+ * This class provides the standard APIs, which accept both fixed-length and
+ * variable-length payloads and output payloads via `PayloadBuf`.
+ *
  * @tparam Key a class of stored keys.
- * @tparam Payload a class of stored payloads (only fixed-length data for simplicity).
+ * @tparam Payload a class of stored payloads.
  * @tparam Comp a class for ordering keys.
  */
 template <class Key, class Payload, class Comp = ::std::less<Key>>
@@ -86,19 +93,32 @@ class BwTree
 #endif
 
   /*####################################################################################
+   * Public type declarations
+   *##################################################################################*/
+
+  /// @brief A class of keys.
+  using KeyType = Key;
+
+  /// @brief A class of payloads.
+  using PayloadType = Payload;
+
+  /// @brief A buffer for receiving payloads from this index.
+  using PayloadBuf = ::dbgroup::index::PayloadBuf<Payload, kMaxVarDataSize>;
+
+  /*####################################################################################
    * Public constructors and assignment operators
    *##################################################################################*/
 
   /**
    * @brief Construct a new BwTree object.
    *
-   * @param gc_interval_microsec GC internal [us] (default: 10ms).
+   * @param gc_interval_ms GC internal [ms] (default: 10ms).
    * @param gc_thread_num the number of GC threads (default: 1).
    */
   explicit BwTree(  //
-      const size_t gc_interval_microsec = kDefaultGCTime,
+      const size_t gc_interval_ms = kDefaultGCTime,
       const size_t gc_thread_num = kDefaultGCThreadNum)
-      : gc_{gc_interval_microsec, gc_thread_num}
+      : gc_{gc_interval_ms, gc_thread_num}
   {
     // create an empty Bw-tree
     auto* root_node = new (GetNodePage()) Node_t{};
@@ -106,8 +126,6 @@ class BwTree
     auto* root_ptr = mapping_table_.GetLogicalPtr(root_id);
     root_ptr->Store(root_node);
     root_.store(root_id, std::memory_order_relaxed);
-
-    gc_.StartGC();
   }
 
   BwTree(const BwTree&) = delete;
@@ -133,63 +151,25 @@ class BwTree
   /**
    * @brief Read the payload corresponding to a given key if it exists.
    *
-   * @param key a target key.
-   * @param key_len the length of the target key.
-   * @retval the payload of a given key wrapped with std::optional if it is in this tree.
-   * @retval std::nullopt otherwise.
+   * @param[in] key a search key.
+   * @param[in] key_len the length of a target key.
+   * @param[out] out a buffer for storing a read payload (ignored if nullptr).
+   * @retval true if the key exists.
+   * @retval false otherwise.
+   * @note If this function returns false, the contents of `out` are unspecified.
    */
   auto
   Read(  //
       const Key& key,
-      [[maybe_unused]] const size_t key_len = sizeof(Key))  //
-      -> std::optional<Payload>
+      [[maybe_unused]] const size_t key_len,
+      PayloadBuf* const out)  //
+      -> bool
   {
     [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // check whether the leaf node has a target key
     auto&& stack = SearchLeafNode(key, kClosed);
-
-    for (Payload payload{}; true;) {
-      // check whether the node is active and has a target key
-      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
-      const auto* head = lptr->template Load<Delta_t*>();
-
-      uintptr_t out_ptr{};
-      auto rc = DC::SearchRecord(head, key, out_ptr);
-      switch (rc) {
-        case DeltaRC::kRecordFound:
-          payload = reinterpret_cast<Delta_t*>(out_ptr)->template GetPayload<Payload>();
-          break;
-
-        case DeltaRC::kRecordNotFound:
-          break;
-
-        case DeltaRC::kKeyIsInSibling:
-          // swap a current node in a stack and retry
-          stack.back() = out_ptr;
-          continue;
-
-        case DeltaRC::kNodeRemoved:
-          // retry from the parent node
-          stack.pop_back();
-          SearchChildNode(key, kClosed, stack);
-          continue;
-
-        case DeltaRC::kReachBaseNode:
-        default: {
-          // search a target key in the base node
-          const auto* node = reinterpret_cast<Node_t*>(out_ptr);
-          std::tie(rc, out_ptr) = node->SearchRecord(key);
-          if (rc == DeltaRC::kRecordFound) {
-            payload = node->template GetPayload<Payload>(out_ptr);
-          }
-          break;
-        }
-      }
-
-      if (rc == DeltaRC::kRecordNotFound) return std::nullopt;
-      return payload;
-    }
+    return ReadPayload(key, stack, out);
   }
 
 // disabled until updating to the latest APIs
@@ -303,38 +283,44 @@ class BwTree
    *
    * This function performs a uniqueness check on its processing. If the given key does
    * not exist in this tree, this function inserts a target payload into this tree. If
-   * the given key exists in this tree, this function does nothing and returns kKeyExist.
+   * the given key exists in this tree, this function does nothing and returns false.
    *
-   * @param key a target key.
-   * @param payload a target payload.
-   * @param key_len the length of the target key.
-   * @param pay_len the length of the target payload.
-   * @retval kSuccess if inserted.
-   * @retval kKeyExist otherwise.
+   * @param[in] key a target key.
+   * @param[in] key_len the length of a target key.
+   * @param[in] payload a target payload.
+   * @param[in] pay_len the length of a target payload.
+   * @param[out] old a buffer for storing an existing payload (ignored if nullptr).
+   * @retval true if a new record is inserted.
+   * @retval false if the key exists.
    */
   auto
   Insert(  //
       const Key& key,
+      const size_t key_len,
       const Payload& payload,
-      const size_t key_len = sizeof(Key),
-      [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
+      const size_t pay_len,
+      PayloadBuf* const old = nullptr)  //
+      -> bool
   {
+    assert(pay_len <= kMaxPayLen);
     [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
     auto&& stack = SearchLeafNode(key, kClosed);
 
     // insert a delta record
-    const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto* insert_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, payload};
-    auto rc = kSuccess;
+    const auto rec_len = key_len + pay_len + kMetaLen;
+    auto* insert_d =
+        new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
     while (true) {
       // check target record's existence and get a head pointer
       const auto [head, existence] = GetHeadWithKeyCheck(key, stack);
       if (existence == DeltaRC::kRecordFound) {
-        rc = kKeyExist;
         tls_delta_page_.reset(insert_d);
-        break;
+        if (old != nullptr) {
+          ReadPayload(key, stack, old);
+        }
+        return false;
       }
 
       // try to insert the delta record
@@ -344,11 +330,9 @@ class BwTree
         if (insert_d->NeedConsolidation()) {
           TrySMOs(insert_d, stack);
         }
-        break;
+        return true;
       }
     }
-
-    return rc;
   }
 
 // disabled until updating to the latest APIs
@@ -592,6 +576,9 @@ class BwTree
 
   /// the length of payloads.
   static constexpr size_t kPayLen = sizeof(Payload);
+
+  /// the maximum length of payloads.
+  static constexpr size_t kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarDataSize : kPayLen;
 
   /// the length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
@@ -977,6 +964,63 @@ class BwTree
       }
 
       return head;
+    }
+  }
+
+  /**
+   * @brief Search a record with a given key in a leaf node and copy its payload.
+   *
+   * @param[in] key a search key.
+   * @param[in,out] stack a stack of traversed nodes.
+   * @param[out] out a buffer for storing a read payload (ignored if nullptr).
+   * @retval true if the key exists.
+   * @retval false otherwise.
+   */
+  auto
+  ReadPayload(  //
+      const Key& key,
+      std::vector<PageID>& stack,
+      PayloadBuf* const out)  //
+      -> bool
+  {
+    for (uintptr_t out_ptr{}; true;) {
+      // check whether the node is active and has a target key
+      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+      const auto* head = lptr->template Load<Delta_t*>();
+      switch (DC::SearchRecord(head, key, out_ptr)) {
+        case DeltaRC::kRecordFound:
+          if (out != nullptr) {
+            const auto* delta = reinterpret_cast<const Delta_t*>(out_ptr);
+            out->len = static_cast<uint32_t>(delta->CopyPayload(out->data));
+          }
+          return true;
+
+        case DeltaRC::kRecordNotFound:
+          return false;
+
+        case DeltaRC::kKeyIsInSibling:
+          // swap a current node in a stack and retry
+          stack.back() = out_ptr;
+          continue;
+
+        case DeltaRC::kNodeRemoved:
+          // retry from the parent node
+          stack.pop_back();
+          SearchChildNode(key, kClosed, stack);
+          continue;
+
+        case DeltaRC::kReachBaseNode:
+        default: {
+          // search a target key in the base node
+          const auto* node = reinterpret_cast<const Node_t*>(out_ptr);
+          const auto [rc, pos] = node->SearchRecord(key);
+          if (rc != DeltaRC::kRecordFound) return false;
+          if (out != nullptr) {
+            out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
+          }
+          return true;
+        }
+      }
     }
   }
 
@@ -1673,31 +1717,14 @@ class BwTree
    * Static assertions
    *##################################################################################*/
 
-  /**
-   * @retval true if a target key class is trivially copyable.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] static constexpr auto
-  KeyIsTriviallyCopyable()  //
-      -> bool
-  {
-    if constexpr (IsVarLenData<Key>()) {
-      // check a base type is trivially copyable
-      return std::is_trivially_copyable_v<std::remove_pointer_t<Key>>;
-    } else {
-      // check a given key type is trivially copyable
-      return std::is_trivially_copyable_v<Key>;
-    }
-  }
-
   // target keys must be trivially copyable.
-  static_assert(KeyIsTriviallyCopyable());
+  static_assert(IsTriviallyCopyable<Key>());
 
   // target payloads must be trivially copyable.
-  static_assert(std::is_trivially_copyable_v<Payload>);
+  static_assert(IsTriviallyCopyable<Payload>());
 
   // node pages have sufficient capacity for records.
-  static_assert(kMaxKeyLen + kPayLen <= kPageSize / 4);
+  static_assert(kMaxKeyLen + kMaxPayLen <= kPageSize / 4);
 
   /*####################################################################################
    * Internal member variables

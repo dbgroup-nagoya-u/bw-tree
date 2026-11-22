@@ -72,24 +72,24 @@ class DeltaRecord
   /**
    * @brief Construct a new delta record for inserting/modifying a record.
    *
-   * @tparam T a target payload class.
    * @param delta_type an insert or modify delta.
    * @param key a key to be inserted.
    * @param key_len the length of a key.
-   * @param payload a payload to be inserted.
+   * @param payload the address of a payload to be inserted.
+   * @param pay_len the length of a payload.
    */
-  template <class T>
   DeltaRecord(  //
       const DeltaType delta_type,
       const Key& key,
       const size_t key_len,
-      const T& payload)
+      const void* payload,
+      const size_t pay_len)
       : is_inner_{kLeaf}
       , delta_type_{delta_type}
-      , meta_{kHeaderLen, key_len, key_len + sizeof(T)}
+      , meta_{kHeaderLen, key_len, key_len + pay_len}
   {
     const auto offset = SetKey(kHeaderLen, key, key_len);
-    SetPayload(offset, payload);
+    memcpy(ShiftAddr(this, offset), payload, pay_len);
   }
 
   /**
@@ -452,6 +452,21 @@ class DeltaRecord
   }
 
   /**
+   * @brief Copy a payload in this record into a given buffer.
+   *
+   * @param out an output buffer that has sufficient capacity.
+   * @return the length of the copied payload.
+   */
+  auto
+  CopyPayload(void* out) const  //
+      -> size_t
+  {
+    const auto pay_len = meta_.GetPayloadLength();
+    memcpy(out, GetPayloadAddr(), pay_len);
+    return pay_len;
+  }
+
+  /**
    * @return a payload in this record.
    */
   [[nodiscard]] auto
@@ -498,7 +513,8 @@ class DeltaRecord
       -> size_t
   {
     constexpr auto kKeyLen = (IsVarLenData<Key>()) ? kMaxVarDataSize : sizeof(Key);
-    constexpr auto kPayLen = (sizeof(Payload) > kPtrLen) ? sizeof(Payload) : kPtrLen;
+    constexpr auto kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarDataSize : sizeof(Payload);
+    constexpr auto kPayLen = (kMaxPayLen > kPtrLen) ? kMaxPayLen : kPtrLen;
     return (kHeaderLen + 2 * kKeyLen + kPayLen + kCacheAlign) & ~kCacheAlign;
   }
 

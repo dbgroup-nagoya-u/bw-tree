@@ -18,12 +18,11 @@
 #define BW_TREE_UTILITY_HPP
 
 // C++ standard libraries
-#include <cassert>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <type_traits>
+
+// our libraries
+#include <dbgroup/index/utility.hpp>
 
 namespace dbgroup::index::bw_tree
 {
@@ -31,67 +30,11 @@ namespace dbgroup::index::bw_tree
  * Global constants
  *####################################################################################*/
 
-/// the default time interval for garbage collection [us].
-constexpr size_t kDefaultGCTime = 10000;
+/// the default time interval for garbage collection [ms].
+constexpr size_t kDefaultGCTime = 10;
 
 /// the default number of worker threads for garbage collection.
 constexpr size_t kDefaultGCThreadNum = 1;
-
-/// a flag for indicating closed intervals
-constexpr bool kClosed = true;
-
-/// a flag for indicating closed intervals
-constexpr bool kOpen = false;
-
-/*######################################################################################
- * Utility enum and classes
- *####################################################################################*/
-
-/**
- * @brief Return codes for APIs of a Bw-tree.
- *
- */
-enum ReturnCode {
-  kKeyNotExist = -2,
-  kKeyExist,
-  kSuccess = 0,
-};
-
-/**
- * @brief Compare binary keys as CString.
- *
- * NOTE: the end of every key must be '\\0'.
- *
- */
-struct CompareAsCString {
-  constexpr auto
-  operator()(  //
-      const void* a,
-      const void* b) const noexcept  //
-      -> bool
-  {
-    if (a == nullptr) return false;
-    if (b == nullptr) return true;
-    return strcmp(static_cast<const char*>(a), static_cast<const char*>(b)) < 0;
-  }
-};
-
-/**
- * @tparam T a target class.
- * @retval true if a target class is variable-length data.
- * @retval false otherwise.
- */
-template <class T>
-constexpr auto
-IsVarLenData()  //
-    -> bool
-{
-  if constexpr (std::is_same_v<T, char*> || std::is_same_v<T, std::byte*>) {
-    return true;
-  } else {
-    return false;
-  }
-}
 
 /**
  * @param val a target value.

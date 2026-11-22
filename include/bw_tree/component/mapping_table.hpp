@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <mutex>
 #include <vector>
 
