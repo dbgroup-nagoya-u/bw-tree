@@ -57,8 +57,8 @@ class NodeFixture : public testing::Test
    *##########################################################################*/
 
   // define type aliases for simplicity
-  using LeafNode_t = typename Target::Leaf;
-  using InnerNode_t = typename Target::Inner;
+  using LeafNode = typename Target::Leaf;
+  using InnerNode = typename Target::Inner;
 
  protected:
   /*##########################################################################*
@@ -106,7 +106,7 @@ class NodeFixture : public testing::Test
   void
   VerifyInitialRootConstructor()
   {
-    auto* node = new (GetPage()) LeafNode_t{kPageSize};
+    auto* node = new (GetPage()) LeafNode{kPageSize};
 
     EXPECT_TRUE(node->IsLeaf());
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
@@ -123,7 +123,7 @@ class NodeFixture : public testing::Test
   {
     constexpr bool kLeftmost = true;
     constexpr size_t kLevel = 1;
-    auto* node = new (GetPage()) InnerNode_t{kPageSize, kLeftmost, kLevel};
+    auto* node = new (GetPage()) InnerNode{kPageSize, kLeftmost, kLevel};
 
     EXPECT_FALSE(node->IsLeaf());
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());

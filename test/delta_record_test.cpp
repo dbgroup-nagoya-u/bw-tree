@@ -65,21 +65,21 @@ class DeltaRecordFixture : public testing::Test
   using PayComp = typename Target::Payload::Comp;
 
   // define type aliases for simplicity
-  using Delta_t = typename Target::Delta;
-  using LeafNode_t = LeafNode<Key, KeyComp>;
-  using Record = typename Delta_t::Record;
+  using Delta = typename Target::Delta;
+  using LeafNode = component::LeafNode<Key, KeyComp>;
+  using Record = typename Delta::Record;
   using KeyWOPtr = std::remove_pointer_t<Key>;
 
   /// a deleter for pages allocated by `GetPage`.
   struct PageDeleter {
     void
-    operator()(Delta_t* page) const
+    operator()(Delta* page) const
     {
       ::operator delete(page);
     }
   };
 
-  using DeltaPtr = std::unique_ptr<Delta_t, PageDeleter>;
+  using DeltaPtr = std::unique_ptr<Delta, PageDeleter>;
 
  protected:
   /*##########################################################################*
@@ -115,7 +115,7 @@ class DeltaRecordFixture : public testing::Test
   GetPage()  //
       -> void*
   {
-    return ::operator new(Delta_t::template GetMaxDeltaSize<Payload>());
+    return ::operator new(Delta::template GetMaxDeltaSize<Payload>());
   }
 
   static auto
@@ -127,7 +127,7 @@ class DeltaRecordFixture : public testing::Test
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
     auto* raw_p = new (GetPage())
-        Delta_t{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
+        Delta{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
     return DeltaPtr{raw_p};
   }
 
@@ -137,7 +137,7 @@ class DeltaRecordFixture : public testing::Test
       -> DeltaPtr
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto* raw_p = new (GetPage()) Delta_t{key, key_len};
+    auto* raw_p = new (GetPage()) Delta{key, key_len};
 
     return DeltaPtr{raw_p};
   }
@@ -152,11 +152,11 @@ class DeltaRecordFixture : public testing::Test
     // prepare a non-leftmost node whose lowest key is the key of a given delta
     constexpr bool kLeftmost = true;
     auto* page = ::operator new(kDefaultPageSize, GetAlignValOnVirtualPages(kDefaultPageSize));
-    auto* node = new (page) LeafNode_t{kDefaultPageSize, !kLeftmost};
-    LeafNode_t* r_node = nullptr;
-    LeafNode_t::CopyRecordFrom(node, dummy_d.get(), r_node);
+    auto* node = new (page) LeafNode{kDefaultPageSize, !kLeftmost};
+    LeafNode* r_node = nullptr;
+    LeafNode::CopyRecordFrom(node, dummy_d.get(), r_node);
 
-    auto* raw_p = new (GetPage()) Delta_t{type, node, dummy_pid};
+    auto* raw_p = new (GetPage()) Delta{type, node, dummy_pid};
     ::operator delete(page, GetAlignValOnVirtualPages(kDefaultPageSize));
     return DeltaPtr{raw_p};
   }
@@ -246,7 +246,7 @@ class DeltaRecordFixture : public testing::Test
   VerifyRemoveNodeConstructor()
   {
     constexpr size_t kLeafLevel = 0;
-    DeltaPtr delta{new (GetPage()) Delta_t{kRemoveNode, kLeafLevel}};
+    DeltaPtr delta{new (GetPage()) Delta{kRemoveNode, kLeafLevel}};
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kRemoveNode, delta->GetDeltaType());
