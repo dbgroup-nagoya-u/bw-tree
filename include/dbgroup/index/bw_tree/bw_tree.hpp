@@ -353,12 +353,9 @@ class BwTree
         Delta_t{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
     while (true) {
       // check target record's existence and get a head pointer
-      auto [head, existence] = GetHeadWithKeyCheck(key, stack);
+      auto [head, existence] = GetHeadWithKeyCheck(key, stack, old);
       if (existence == DeltaRC::kRecordFound) {
         ReleaseRecPage(insert_d);
-        if (old) {
-          ReadPayload(key, stack, old);
-        }
         return false;
       }
 
@@ -367,6 +364,56 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
         if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs(insert_d, stack);
+        }
+        return true;
+      }
+    }
+  }
+
+  /**
+   * @brief Delete the record corresponding to a given key from this tree.
+   *
+   * This function performs a uniqueness check on its processing. If the given key
+   * exists in this tree, this function deletes it. If the given key does not exist in
+   * this tree, this function does nothing and returns false.
+   *
+   * @param[in] key a target key.
+   * @param[in] key_len the length of a target key.
+   * @param[out] old a buffer for storing a deleted payload (ignored if nullptr).
+   * @retval true if the record is deleted.
+   * @retval false if the key does not exist.
+   */
+  auto
+  Delete(  //
+      const Key& key,
+      const size_t key_len,
+      PayloadBuf* const old = nullptr)  //
+      -> bool
+  {
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
+
+    // traverse to a target leaf node
+    std::vector<PageID> stack{};
+    SearchNode(stack, key, kClosed);
+
+    // insert a delta record
+    auto* delete_d = new (GetRecPage(Delta_t::GetDeltaSize(key_len, 0))) Delta_t{key, key_len};
+    PayloadBuf buf;  // a payload is needed to compute the length of a deleted record
+    auto* out = old ? old : &buf;
+    while (true) {
+      // check target record's existence and get a head pointer
+      auto [head, existence] = GetHeadWithKeyCheck(key, stack, out);
+      if (existence == DeltaRC::kRecordNotFound) {
+        ReleaseRecPage(delete_d);
+        return false;
+      }
+
+      // try to insert the delta record
+      const auto rec_len = static_cast<int64_t>(key_len + out->len + kMetaLen);
+      delete_d->SetNext(head, -rec_len);
+      if (mapping_table_.CAS(stack.back(), head, delete_d)) {
+        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+          TrySMOs(delete_d, stack);
         }
         return true;
       }
@@ -419,54 +466,6 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, modify_d)) {
         if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs(modify_d, stack);
-        }
-        break;
-      }
-    }
-
-    return rc;
-  }
-
-  /**
-   * @brief Delete the record corresponding to a given key from this tree.
-   *
-   * This function performs a uniqueness check on its processing. If the given key
-   * exists in this tree, this function deletes it. If the given key does not exist in
-   * this tree, this function does nothing and returns kKeyNotExist.
-   *
-   * @param key a target key.
-   * @param key_len the length of the target key.
-   * @retval kSuccess if deleted.
-   * @retval kKeyNotExist otherwise.
-   */
-  auto
-  Delete(const Key& key,
-         const size_t key_len = sizeof(Key))  //
-      -> ReturnCode
-  {
-    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
-
-    // traverse to a target leaf node
-    auto&& stack = SearchLeafNode(key, kClosed);
-
-    // insert a delta record
-    const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto* delete_d = new (GetRecPage()) Delta_t{key, key_len};
-    auto rc = kSuccess;
-    while (true) {
-      // check target record's existence and get a head pointer
-      auto [head, existence] = GetHeadWithKeyCheck(key, stack);
-      if (existence == DeltaRC::kRecordNotFound) {
-        rc = kKeyNotExist;
-        ReleaseRecPage(delete_d);
-        break;
-      }
-
-      // try to insert the delta record
-      delete_d->SetNext(head, -rec_len);
-      if (mapping_table_.CAS(stack.back(), head, delete_d)) {
-        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-          TrySMOs(delete_d, stack);
         }
         break;
       }
@@ -1064,15 +1063,17 @@ class BwTree
   /**
    * @brief Get the head pointer of a logical node and check key existence.
    *
-   * @param key a search key.
-   * @param stack a stack of traversed nodes.
+   * @param[in] key a search key.
+   * @param[in,out] stack a stack of traversed nodes.
+   * @param[out] out a buffer for storing an existing payload (ignored if nullptr).
    * @retval 1st: the head of this logical node.
    * @retval 2nd: key existence.
    */
   auto
   GetHeadWithKeyCheck(  //
       const Key& key,
-      std::vector<PageID>& stack)  //
+      std::vector<PageID>& stack,
+      PayloadBuf* const out = nullptr)  //
       -> std::pair<const Delta_t*, DeltaRC>
   {
     for (uintptr_t out_ptr{}; true;) {
@@ -1081,6 +1082,12 @@ class BwTree
       auto rc = DC::SearchRecord(head, key, out_ptr);
       switch (rc) {
         case DeltaRC::kRecordFound:
+          if (out) {
+            const auto* delta = reinterpret_cast<const Delta_t*>(out_ptr);
+            out->len = static_cast<uint32_t>(delta->CopyPayload(out->data));
+          }
+          break;
+
         case DeltaRC::kRecordNotFound:
           break;
 
@@ -1098,7 +1105,12 @@ class BwTree
         case DeltaRC::kReachBaseNode:
         default: {
           // search a target key in the base node
-          rc = reinterpret_cast<const LeafNode_t*>(out_ptr)->SearchRecord(key).first;
+          const auto* node = reinterpret_cast<const LeafNode_t*>(out_ptr);
+          size_t pos{};
+          std::tie(rc, pos) = node->SearchRecord(key);
+          if (rc == DeltaRC::kRecordFound && out) {
+            out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
+          }
           break;
         }
       }
@@ -1342,7 +1354,7 @@ class BwTree
     }
 
     if (do_split) return kTrySplit;
-    if (usage <= min_node_size_) return kTryMerge;
+    // merging small nodes is disabled until index entries are deleted logically
     return kConsolidate;
   }
 
