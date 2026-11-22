@@ -7,34 +7,56 @@ buildType:
       long: Include debugging information without optimizations
       buildType: Debug
       settings:
-        CMAKE_CXX_CLANG_TIDY: "clang-tidy"
-        BW_TREE_PAGE_SIZE: 1024
-        BW_TREE_BUILD_TESTS: ON
-        DBGROUP_TEST_THREAD_NUM: 8
-        DBGROUP_TEST_RANDOM_SEED: 10
-        DBGROUP_TEST_EXEC_NUM: 1E5
         DBGROUP_TEST_OVERRIDE_MIMALLOC: OFF
-    relWithDebInfo:
-      short: RelWithDebInfo
-      long: Perform optimizations and include debugging informatin
+        BW_TREE_TEST_SANITIZER: none
+    tsan:
+      short: RelWithDebInfo+TSan
+      long: Perform optimizations with ThreadSanitizer
       buildType: RelWithDebInfo
       settings:
-        CMAKE_CXX_CLANG_TIDY: "clang-tidy"
-        BW_TREE_PAGE_SIZE: 1024
-        BW_TREE_BUILD_TESTS: ON
-        DBGROUP_TEST_THREAD_NUM: 8
-        DBGROUP_TEST_RANDOM_SEED: 10
-        DBGROUP_TEST_EXEC_NUM: 1E5
         DBGROUP_TEST_OVERRIDE_MIMALLOC: OFF
+        BW_TREE_TEST_SANITIZER: thread
+    asan:
+      short: RelWithDebInfo+ASan/UBSan
+      long: Perform optimizations with AddressSanitizer and UndefinedBehaviorSanitizer
+      buildType: RelWithDebInfo
+      settings:
+        DBGROUP_TEST_OVERRIDE_MIMALLOC: OFF
+        BW_TREE_TEST_SANITIZER: address
     release:
       short: Release
       long: Perform optimizations and omit debugging informatin
       buildType: Release
       settings:
-        CMAKE_CXX_CLANG_TIDY: "clang-tidy"
+        DBGROUP_TEST_OVERRIDE_MIMALLOC: ON
+        BW_TREE_TEST_SANITIZER: none
+
+threadNumbers:
+  default: 8threads
+  description: Thread counts
+  choices:
+    8threads:
+      short: w/8T
+      long: Use 8 threads for unit tests
+      settings:
+        DBGROUP_TEST_THREAD_NUM: 8
+    256threads:
+      short: w/256T
+      long: Use 256 threads for unit tests
+      settings:
+        DBGROUP_TEST_THREAD_NUM: 256
+
+defaltSettings:
+  default: default
+  description: "Default parameters"
+  choices:
+    default:
+      short: "w/Test"
+      long: "Build unit tests"
+      settings:
         BW_TREE_PAGE_SIZE: 1024
         BW_TREE_BUILD_TESTS: ON
-        DBGROUP_TEST_THREAD_NUM: 8
-        DBGROUP_TEST_RANDOM_SEED: 10
+        DBGROUP_TEST_RANDOM_SEED: 0
         DBGROUP_TEST_EXEC_NUM: 1E5
-        DBGROUP_TEST_OVERRIDE_MIMALLOC: OFF
+        DBGROUP_TEST_DISABLE_SCAN_VERIFIER_TEST: ON
+        DBGROUP_TEST_DISABLE_RECORD_MERGING: OFF

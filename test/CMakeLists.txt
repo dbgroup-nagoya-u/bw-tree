@@ -85,15 +85,6 @@ function(ADD_DBGROUP_TEST DBGROUP_TEST_TARGET)
     dbgroup::${PROJECT_NAME}
     dbgroup::index_fixtures
   )
-  if(BW_TREE_TEST_SANITIZER STREQUAL "thread")
-    # embed the suppression file into default ThreadSanitizer options
-    target_sources(${DBGROUP_TEST_TARGET} PRIVATE
-      "${CMAKE_CURRENT_SOURCE_DIR}/tsan_default_options.cpp"
-    )
-    target_compile_definitions(${DBGROUP_TEST_TARGET} PRIVATE
-      BW_TREE_TSAN_SUPPRESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp"
-    )
-  endif()
   add_test(NAME ${DBGROUP_TEST_TARGET} COMMAND $<TARGET_FILE:${DBGROUP_TEST_TARGET}>)
 endfunction()
 

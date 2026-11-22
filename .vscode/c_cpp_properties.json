@@ -4,13 +4,10 @@
       "name": "Linux",
       "compilerPath": "/usr/bin/gcc",
       "cStandard": "gnu17",
-      "cppStandard": "gnu++17",
+      "cppStandard": "gnu++20",
       "intelliSenseMode": "linux-gcc-x64",
       "configurationProvider": "ms-vscode.cmake-tools",
-      "includePath": [
-        "${workspaceFolder}/include",
-        "${workspaceFolder}/external/memory-manager/include"
-      ],
+      "includePath": [],
       "defines": []
     }
   ],
