@@ -207,7 +207,8 @@ class BwTree
     [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // check whether the leaf node has a target key
-    auto&& stack = SearchLeafNode(key, kClosed);
+    std::vector<PageID> stack{};
+    SearchNode(stack, key, kClosed);
     return ReadPayload(key, stack, out);
   }
 
@@ -343,7 +344,8 @@ class BwTree
     [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
-    auto&& stack = SearchLeafNode(key, kClosed);
+    std::vector<PageID> stack{};
+    SearchNode(stack, key, kClosed);
 
     // insert a delta record
     const auto rec_len = key_len + pay_len + kMetaLen;
@@ -831,82 +833,81 @@ class BwTree
   /**
    * @brief Search a child node of the top node in a given stack.
    *
+   * If the top node has been removed by other SMOs, this function only pops it from
+   * the stack, and so the caller must search a target node again.
+   *
    * @param key a search key.
    * @param closed a flag for indicating closed/open-interval.
    * @param stack a stack of traversed nodes.
-   * @param target_pid an optional node to prevent this function from searching a child.
-   * @retval true if the search for the target node is successful.
-   * @retval false otherwise.
    */
-  auto
+  void
   SearchChildNode(  //
       const Key& key,
       const bool closed,
-      std::vector<PageID>& stack,
-      const PageID target_pid = kNullPtr) const  //
-      -> bool
+      std::vector<PageID>& stack) const
   {
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = mapping_table_.Load<Delta_t>(stack.back());
       switch (DC::SearchChildNode(head, key, closed, out_ptr)) {
         case DeltaRC::kRecordFound:
           stack.emplace_back(out_ptr);
-          break;
+          return;
 
-        case DeltaRC::kKeyIsInSibling: {
+        case DeltaRC::kKeyIsInSibling:
           // swap a current node in a stack and retry
-          if (out_ptr == target_pid) return true;
           stack.back() = out_ptr;
           continue;
-        }
 
         case DeltaRC::kNodeRemoved:
-          // retry from the parent node
-          stack.pop_back();
-          if (stack.empty()) {
-            if (target_pid != kNullPtr) return false;
-            stack.emplace_back(root_.load(std::memory_order_relaxed));
-          } else {
-            if (SearchChildNode(key, closed, stack, target_pid)) return true;
-            if (stack.empty()) return false;  // the tree structure has modified
-          }
-          continue;
+          stack.pop_back();  // retry from the parent node
+          return;
 
         case DeltaRC::kReachBaseNode:
         default: {
           // search a child node in a base node
           const auto* node = reinterpret_cast<const InnerNode_t*>(out_ptr);
           stack.emplace_back(node->SearchChild(key, closed));
-          break;
+          return;
         }
       }
-
-      return false;
     }
   }
 
   /**
-   * @brief Search a leaf node that may have a target key.
+   * @brief Search a node in a given level that may have a target key.
    *
-   * @param key a search key.
-   * @param closed a flag for indicating closed/open-interval.
-   * @return a stack of traversed nodes.
+   * If a given stack is empty, this function searches a target node from the root.
+   * Otherwise, this function resumes searching from the top node in the stack.
+   *
+   * @param[in,out] stack a stack of traversed nodes.
+   * @param[in] key a search key.
+   * @param[in] closed a flag for indicating closed/open-interval.
+   * @param[in] level the level of a target node.
+   * @retval true if the top node in the stack is in the target level.
+   * @retval false if this tree does not have the target level (the stack is empty).
    */
-  [[nodiscard]]
   auto
-  SearchLeafNode(  //
+  SearchNode(  //
+      std::vector<PageID>& stack,
       const Key& key,
-      const bool closed) const  //
-      -> std::vector<PageID>
+      const bool closed,
+      const size_t level = 0) const  //
+      -> bool
   {
-    std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
-    stack.emplace_back(root_.load(std::memory_order_relaxed));
-
-    // traverse a Bw-tree
     while (true) {
-      const auto* node = mapping_table_.Load<Header_t>(stack.back());
-      if (node->IsLeaf()) return stack;
+      if (stack.empty()) {
+        const auto root_pid = root_.load(std::memory_order_relaxed);
+        if (mapping_table_.Load<Header_t>(root_pid)->GetLevel() < level) return false;
+        stack.emplace_back(root_pid);
+      }
+
+      const auto cur_level = mapping_table_.Load<Header_t>(stack.back())->GetLevel();
+      if (cur_level == level) return true;
+      if (cur_level < level) {  // the tree structure has been modified
+        stack.clear();
+        continue;
+      }
       SearchChildNode(key, closed, stack);
     }
   }
@@ -939,32 +940,6 @@ class BwTree
 
 #endif
   /**
-   * @brief Search a target node to trace a current node path.
-   *
-   * @param stack a stack of traversed nodes.
-   * @param key a search key.
-   * @param target_pid the page ID of a target node.
-   */
-  void
-  SearchTargetNode(  //
-      std::vector<PageID>& stack,
-      const Key& key,
-      const PageID target_pid)
-  {
-    do {
-      auto pid = root_.load(std::memory_order_relaxed);
-      const auto* node = mapping_table_.Load<Header_t>(pid);
-      stack.emplace_back(pid);
-
-      while (!node->IsLeaf()) {
-        if (SearchChildNode(key, kClosed, stack, target_pid)) return;
-        if (stack.empty()) break;
-        node = mapping_table_.Load<Header_t>(stack.back());
-      }
-    } while (stack.empty());
-  }
-
-  /**
    * @brief Load a head of a delta chain in a given logical node.
    *
    * This function waits for other threads if the given logical node in SMOs.
@@ -994,39 +969,32 @@ class BwTree
    * @param key a search key.
    * @param closed a flag for indicating closed/open-interval.
    * @param stack a stack of traversed nodes.
-   * @param target_pid an optional node to prevent this function from searching a head.
-   * @return the head of this logical node.
+   * @retval the head of this logical node.
+   * @retval nullptr if the tree structure has been modified.
    */
   auto
   GetHead(  //
       const Key& key,
       const bool closed,
-      std::vector<PageID>& stack,
-      const PageID target_pid = kNullPtr)  //
+      std::vector<PageID>& stack)  //
       -> const Delta_t*
   {
     for (uintptr_t out_ptr{}; true;) {
       // check whether the node is active and can include a target key
       const auto* head = LoadValidHead(stack.back());
       switch (DC::Validate(head, key, closed, out_ptr)) {
-        case DeltaRC::kKeyIsInSibling: {
+        case DeltaRC::kKeyIsInSibling:
           // swap a current node in a stack and retry
-          if (out_ptr == target_pid) return head;
           stack.back() = out_ptr;
           continue;
-        }
 
-        case DeltaRC::kNodeRemoved:
+        case DeltaRC::kNodeRemoved: {
           // retry from the parent node
+          const auto level = head->GetLevel();
           stack.pop_back();
-          if (stack.empty()) {
-            if (target_pid != kNullPtr) return nullptr;
-            stack = SearchLeafNode(key, closed);
-          } else {
-            SearchChildNode(key, closed, stack, target_pid);
-            if (stack.empty()) return nullptr;
-          }
+          if (!SearchNode(stack, key, closed, level)) return nullptr;
           continue;
+        }
 
         case DeltaRC::kReachBaseNode:
         default:
@@ -1075,7 +1043,7 @@ class BwTree
         case DeltaRC::kNodeRemoved:
           // retry from the parent node
           stack.pop_back();
-          SearchChildNode(key, kClosed, stack);
+          SearchNode(stack, key, kClosed);
           continue;
 
         case DeltaRC::kReachBaseNode:
@@ -1124,11 +1092,7 @@ class BwTree
         case DeltaRC::kNodeRemoved:
           // retry from the parent node
           stack.pop_back();
-          if (stack.empty()) {  // the tree structure has modified
-            stack = SearchLeafNode(key, kClosed);
-          } else {
-            SearchChildNode(key, kClosed, stack);
-          }
+          SearchNode(stack, key, kClosed);
           continue;
 
         case DeltaRC::kReachBaseNode:
@@ -1485,22 +1449,21 @@ class BwTree
         new (GetRecPage(Delta_t::GetDeltaSize(r_node))) Delta_t{DeltaType::kInsert, r_node, r_pid};
     const auto& key = r_node->GetLowKey();
     const auto rec_len = r_node->GetLowKeyLen() + kPtrLen + kMetaLen;
+    const auto parent_level = r_node->GetLevel() + 1;
 
     while (true) {
-      // check the current node is a root node
-      if (stack.empty()) {
+      // check the split node is a root node
+      if (!SearchNode(stack, key, kClosed, parent_level)) {
         if (TryRootSplit(entry_d, l_pid)) {
           ReleaseRecPage(entry_d);
           return;
         }
-        SearchTargetNode(stack, key, r_pid);
-        stack.pop_back();  // remove the split node
         continue;
       }
 
       // insert the delta record into a parent node
       while (true) {
-        const auto* head = GetHead(key, kClosed, stack, r_pid);
+        const auto* head = GetHead(key, kClosed, stack);
         if (!head) break;  // the tree structure has modified, so retry
 
         // try to insert the index-entry delta record
@@ -1589,17 +1552,13 @@ class BwTree
     auto* merge_d = new (GetRecPage(Delta_t::GetDeltaSize(removed_node)))
         Delta_t{DeltaType::kMerge, removed_node, rem_uintptr};
     const auto diff = removed_node->GetNodeDiff();
+    const auto level = removed_node->GetLevel();
     while (true) {
-      if (stack.empty()) {
-        // concurrent SMOs have modified the tree structure, so reconstruct a stack
-        SearchTargetNode(stack, del_key, rem_pid);
-      } else {
-        SearchChildNode(del_key, kOpen, stack, rem_pid);
-        if (stack.empty()) continue;
-      }
+      // search the left sibling node (i.e., a node whose highest key is `del_key`)
+      if (!SearchNode(stack, del_key, kOpen, level)) continue;
 
       while (true) {  // continue until insertion succeeds
-        const auto* sib_head = GetHead(del_key, kOpen, stack, rem_pid);
+        const auto* sib_head = GetHead(del_key, kOpen, stack);
         if (!sib_head) break;  // retry from searching the left sibling node
 
         // try to insert the merge-delta record
