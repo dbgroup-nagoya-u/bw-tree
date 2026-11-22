@@ -15,7 +15,7 @@
  */
 
 // the corresponding header
-#include "bw_tree/component/mapping_table.hpp"
+#include "dbgroup/index/bw_tree/component/mapping_table.hpp"
 
 // C++ standard libraries
 #include <algorithm>
@@ -32,11 +32,11 @@
 #include <gtest/gtest.h>
 
 // local sources
-#include "bw_tree/component/common.hpp"
-#include "bw_tree/component/logical_ptr.hpp"
-#include "bw_tree/component/varlen/delta_record.hpp"
-#include "bw_tree/component/varlen/node.hpp"
-#include "bw_tree/utility.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/delta_record.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/node.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -60,8 +60,8 @@ class MappingTableFixture : public testing::Test
 
   using Key = uint64_t;
   using Payload = uint64_t;
-  using Node_t = varlen::Node<Key, std::less<>>;
-  using Delta_t = varlen::DeltaRecord<Key, std::less<>>;
+  using Node_t = Node<Key, std::less<>>;
+  using Delta_t = DeltaRecord<Key, std::less<>>;
   using MappingTable_t = MappingTable<Node_t, Delta_t>;
   using IDContainer = std::vector<LogicalPtr*>;
 

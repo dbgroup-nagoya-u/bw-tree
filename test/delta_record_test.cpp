@@ -28,7 +28,7 @@
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
-#include "bw_tree/component/varlen/delta_record.hpp"
+#include "dbgroup/index/bw_tree/component/delta_record.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -41,9 +41,6 @@ struct Target {
   using Key = KeyType;
   using Payload = PayloadType;
   using Delta = DeltaType<typename Key::Data, typename Key::Comp>;
-
-  static constexpr bool kUseVarLen =
-      std::is_same_v<Delta, varlen::DeltaRecord<typename Key::Data, typename Key::Comp>>;
 };
 
 /*######################################################################################
@@ -73,7 +70,6 @@ class DeltaRecordFixture : public testing::Test
    * Internal constants
    *##################################################################################*/
 
-  static constexpr bool kUseVarLen = Target::kUseVarLen;
   static constexpr size_t kKeyNumForTest = 64;
   static constexpr size_t kRandomSeed = DBGROUP_TEST_RANDOM_SEED;
 
@@ -283,16 +279,13 @@ using Int8 = ::dbgroup::index::test::Int8;
 using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
 
-template <class K, class C>
-using VarLenRecord = varlen::DeltaRecord<K, C>;
-
-using TestTargets = ::testing::Types<    //
-    Target<VarLenRecord, UInt8, UInt8>,  // fixed-length keys
-    Target<VarLenRecord, UInt4, UInt8>,  // small keys
-    Target<VarLenRecord, UInt8, UInt4>,  // small payloads
-    Target<VarLenRecord, UInt4, UInt4>,  // small keys/payloads
-    Target<VarLenRecord, Var, UInt8>,    // variable-length keys
-    Target<VarLenRecord, Ptr, Ptr>       // pointer key/payload
+using TestTargets = ::testing::Types<   //
+    Target<DeltaRecord, UInt8, UInt8>,  // fixed-length keys
+    Target<DeltaRecord, UInt4, UInt8>,  // small keys
+    Target<DeltaRecord, UInt8, UInt4>,  // small payloads
+    Target<DeltaRecord, UInt4, UInt4>,  // small keys/payloads
+    Target<DeltaRecord, Var, UInt8>,    // variable-length keys
+    Target<DeltaRecord, Ptr, Ptr>       // pointer key/payload
     >;
 TYPED_TEST_SUITE(DeltaRecordFixture, TestTargets);
 

@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_VARLEN_NODE_HPP
-#define BW_TREE_COMPONENT_VARLEN_NODE_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_NODE_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_NODE_HPP_
 
 // C++ standard libraries
 #include <optional>
@@ -23,10 +23,10 @@
 #include <vector>
 
 // local sources
-#include "bw_tree/component/logical_ptr.hpp"
-#include "bw_tree/component/varlen/metadata.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/metadata.hpp"
 
-namespace dbgroup::index::bw_tree::component::varlen
+namespace dbgroup::index::bw_tree::component
 {
 /**
  * @brief A class for represent leaf/internal nodes in Bw-tree.
@@ -926,6 +926,6 @@ class Node
   Metadata meta_array_[0];
 };
 
-}  // namespace dbgroup::index::bw_tree::component::varlen
+}  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_VARLEN_NODE_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_NODE_HPP_

@@ -15,7 +15,7 @@
  */
 
 // the corresponding header
-#include "bw_tree/component/varlen/metadata.hpp"
+#include "dbgroup/index/bw_tree/component/metadata.hpp"
 
 // C++ standard libraries
 #include <cstddef>
@@ -23,7 +23,7 @@
 // external libraries
 #include <gtest/gtest.h>
 
-namespace dbgroup::index::bw_tree::component::varlen::test
+namespace dbgroup::index::bw_tree::component::test
 {
 /*######################################################################################
  * Global constants
@@ -78,4 +78,4 @@ TEST_F(MetadataFixture, ConstructWithArgumentsCreateExpectedMetadata)
   EXPECT_EQ(kExpectedTotalLength, meta_.rec_len);
 }
 
-}  // namespace dbgroup::index::bw_tree::component::varlen::test
+}  // namespace dbgroup::index::bw_tree::component::test

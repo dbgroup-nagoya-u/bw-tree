@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_COMMON_HPP
-#define BW_TREE_COMPONENT_COMMON_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
 
 // C++ standard libraries
 #include <functional>
@@ -25,7 +25,7 @@
 #include <dbgroup/memory/utility.hpp>
 
 // local sources
-#include "bw_tree/utility.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -215,4 +215,4 @@ DeepCopy(  //
 
 }  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_COMMON_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_

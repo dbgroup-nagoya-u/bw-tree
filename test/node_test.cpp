@@ -25,7 +25,7 @@
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
-#include "bw_tree/component/varlen/node.hpp"
+#include "dbgroup/index/bw_tree/component/node.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -111,16 +111,13 @@ using Int8 = ::dbgroup::index::test::Int8;
 using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
 
-template <class K, class C>
-using VarLenNode = varlen::Node<K, C>;
-
 using TestTargets = ::testing::Types<  //
-    Target<VarLenNode, UInt8, UInt8>,  // fixed-length keys
-    Target<VarLenNode, UInt4, UInt8>,  // small keys
-    Target<VarLenNode, UInt8, UInt4>,  // small payloads
-    Target<VarLenNode, UInt4, UInt4>,  // small keys/payloads
-    Target<VarLenNode, Var, UInt8>,    // variable-length keys
-    Target<VarLenNode, Ptr, Ptr>       // pointer key/payload
+    Target<Node, UInt8, UInt8>,        // fixed-length keys
+    Target<Node, UInt4, UInt8>,        // small keys
+    Target<Node, UInt8, UInt4>,        // small payloads
+    Target<Node, UInt4, UInt4>,        // small keys/payloads
+    Target<Node, Var, UInt8>,          // variable-length keys
+    Target<Node, Ptr, Ptr>             // pointer key/payload
     >;
 TYPED_TEST_SUITE(NodeFixture, TestTargets);
 

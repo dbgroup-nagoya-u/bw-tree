@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_MAPPING_TABLE_HPP
-#define BW_TREE_COMPONENT_MAPPING_TABLE_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_MAPPING_TABLE_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_MAPPING_TABLE_HPP_
 
 // C++ standard libraries
 #include <array>
@@ -28,7 +28,7 @@
 #include <dbgroup/lock/utility.hpp>
 
 // local sources
-#include "bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -287,4 +287,4 @@ class alignas(kVMPageSize) MappingTable
 
 }  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_MAPPING_TABLE_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_MAPPING_TABLE_HPP_

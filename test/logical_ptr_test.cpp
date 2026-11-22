@@ -15,7 +15,7 @@
  */
 
 // the corresponding header
-#include "bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
 
 // C++ standard libraries
 #include <cstdint>
@@ -24,7 +24,7 @@
 #include <gtest/gtest.h>
 
 // local sources
-#include "bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {

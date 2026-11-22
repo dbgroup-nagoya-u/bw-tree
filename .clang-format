@@ -20,6 +20,6 @@ IncludeCategories:
   # external libraries (e.g., <gtest/gtest.h>)
   - Regex: '^<'
     Priority: 2
-  # local sources (e.g., "bw_tree/utility.hpp")
+  # local sources (e.g., "dbgroup/index/bw_tree/utility.hpp")
   - Regex: '^"'
     Priority: 4

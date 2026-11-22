@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_VARLEN_METADATA_HPP
-#define BW_TREE_COMPONENT_VARLEN_METADATA_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_METADATA_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_METADATA_HPP_
 
 // local sources
-#include "bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 
-namespace dbgroup::index::bw_tree::component::varlen
+namespace dbgroup::index::bw_tree::component
 {
 /**
  * @brief A class for representing record metadata.
@@ -97,6 +97,6 @@ class Metadata
   uint16_t rec_len{};
 };
 
-}  // namespace dbgroup::index::bw_tree::component::varlen
+}  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_VARLEN_METADATA_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_METADATA_HPP_

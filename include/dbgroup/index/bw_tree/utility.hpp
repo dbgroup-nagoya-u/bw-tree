@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_UTILITY_HPP
-#define BW_TREE_UTILITY_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
 
 // C++ standard libraries
 #include <chrono>
@@ -84,4 +84,4 @@ constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
 
 }  // namespace dbgroup::index::bw_tree
 
-#endif  // BW_TREE_UTILITY_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_

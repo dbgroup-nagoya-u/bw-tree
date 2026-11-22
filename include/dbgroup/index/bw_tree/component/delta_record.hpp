@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_VARLEN_DELTA_RECORD_HPP
-#define BW_TREE_COMPONENT_VARLEN_DELTA_RECORD_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_RECORD_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_RECORD_HPP_
 
 // C++ standard libraries
 #include <optional>
@@ -27,10 +27,10 @@
 #include <dbgroup/lock/utility.hpp>
 
 // local sources
-#include "bw_tree/component/logical_ptr.hpp"
-#include "bw_tree/component/varlen/metadata.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/metadata.hpp"
 
-namespace dbgroup::index::bw_tree::component::varlen
+namespace dbgroup::index::bw_tree::component
 {
 /**
  * @brief A class for representing delta records in Bw-tree.
@@ -676,6 +676,6 @@ class DeltaRecord
   std::byte data_block_[0]{};
 };
 
-}  // namespace dbgroup::index::bw_tree::component::varlen
+}  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_VARLEN_DELTA_RECORD_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_RECORD_HPP_

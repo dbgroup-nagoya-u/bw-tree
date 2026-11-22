@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_DELTA_CHAIN_HPP
-#define BW_TREE_COMPONENT_DELTA_CHAIN_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_CHAIN_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_CHAIN_HPP_
 
 // C++ standard libraries
 #include <array>
@@ -24,7 +24,7 @@
 #include <vector>
 
 // local sources
-#include "bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -377,4 +377,4 @@ class DeltaChain
 
 }  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_DELTA_CHAIN_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_CHAIN_HPP_

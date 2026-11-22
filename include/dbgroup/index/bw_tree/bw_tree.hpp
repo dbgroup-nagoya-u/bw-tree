@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_BW_TREE_HPP
-#define BW_TREE_BW_TREE_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_BW_TREE_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_BW_TREE_HPP_
 
 // C++ standard libraries
 #include <array>
@@ -33,13 +33,13 @@
 #include <dbgroup/memory/epoch_based_gc.hpp>
 
 // local sources
-#include "bw_tree/component/common.hpp"
-#include "bw_tree/component/delta_chain.hpp"
-#include "bw_tree/component/logical_ptr.hpp"
-#include "bw_tree/component/mapping_table.hpp"
-#include "bw_tree/component/varlen/delta_record.hpp"
-#include "bw_tree/component/varlen/node.hpp"
-#include "bw_tree/utility.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/delta_chain.hpp"
+#include "dbgroup/index/bw_tree/component/delta_record.hpp"
+#include "dbgroup/index/bw_tree/component/logical_ptr.hpp"
+#include "dbgroup/index/bw_tree/component/mapping_table.hpp"
+#include "dbgroup/index/bw_tree/component/node.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree
 {
@@ -68,8 +68,8 @@ class BwTree
   using DeltaRC = component::DeltaRC;
   using DeltaType = component::DeltaType;
   using LogicalPtr = component::LogicalPtr;
-  using Node_t = component::varlen::Node<Key, Comp>;
-  using Delta_t = component::varlen::DeltaRecord<Key, Comp>;
+  using Node_t = component::Node<Key, Comp>;
+  using Delta_t = component::DeltaRecord<Key, Comp>;
   using Record = typename Delta_t::Record;
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
@@ -584,7 +584,7 @@ class BwTree
   static constexpr size_t kPtrLen = sizeof(PageID);
 
   /// the length of record metadata.
-  static constexpr size_t kMetaLen = sizeof(component::varlen::Metadata);
+  static constexpr size_t kMetaLen = sizeof(component::Metadata);
 
   /// Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Node_t);
@@ -1746,4 +1746,4 @@ class BwTree
 
 }  // namespace dbgroup::index::bw_tree
 
-#endif  // BW_TREE_BW_TREE_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_BW_TREE_HPP_

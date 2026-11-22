@@ -15,7 +15,7 @@
  */
 
 // the corresponding header
-#include "bw_tree/bw_tree.hpp"
+#include "dbgroup/index/bw_tree/bw_tree.hpp"
 
 // external libraries
 #include <gtest/gtest.h>

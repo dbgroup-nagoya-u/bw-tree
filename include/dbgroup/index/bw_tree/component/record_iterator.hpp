@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_RECORD_ITERATOR_HPP
-#define BW_TREE_COMPONENT_RECORD_ITERATOR_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_RECORD_ITERATOR_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_RECORD_ITERATOR_HPP_
 
 // local sources
-#include "bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 
 namespace dbgroup::index::bw_tree
 {
@@ -229,4 +229,4 @@ class RecordIterator
 }  // namespace component
 }  // namespace dbgroup::index::bw_tree
 
-#endif  // BW_TREE_COMPONENT_RECORD_ITERATOR_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_RECORD_ITERATOR_HPP_

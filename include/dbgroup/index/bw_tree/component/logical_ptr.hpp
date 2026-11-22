@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-#ifndef BW_TREE_COMPONENT_LOGICAL_PTR_HPP
-#define BW_TREE_COMPONENT_LOGICAL_PTR_HPP
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_LOGICAL_PTR_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_LOGICAL_PTR_HPP_
 
 // C++ standard libraries
 #include <atomic>
 
 // local sources
-#include "bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -191,4 +191,4 @@ class LogicalPtr
 
 }  // namespace dbgroup::index::bw_tree::component
 
-#endif  // BW_TREE_COMPONENT_LOGICAL_PTR_HPP
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_LOGICAL_PTR_HPP_
