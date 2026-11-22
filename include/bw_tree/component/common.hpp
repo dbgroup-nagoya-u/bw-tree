@@ -20,23 +20,12 @@
 // C++ standard libraries
 #include <functional>
 
-// external system libraries
-#ifdef BW_TREE_HAS_SPINLOCK_HINT
-#include <xmmintrin.h>
-#endif
-
-// external sources
-#include "memory/utility.hpp"
+// our libraries
+#include <dbgroup/lock/utility.hpp>
+#include <dbgroup/memory/utility.hpp>
 
 // local sources
 #include "bw_tree/utility.hpp"
-
-// macro definitions
-#ifdef BW_TREE_HAS_SPINLOCK_HINT
-#define BW_TREE_SPINLOCK_HINT _mm_pause();  // NOLINT
-#else
-#define BW_TREE_SPINLOCK_HINT /* do nothing */
-#endif
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -139,11 +128,11 @@ struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarg
  */
 constexpr auto
 ShiftAddr(  //
-    const void *addr,
+    const void* addr,
     const size_t offset)  //
-    -> void *
+    -> void*
 {
-  return static_cast<std::byte *>(const_cast<void *>(addr)) + offset;
+  return static_cast<std::byte*>(const_cast<void*>(addr)) + offset;
 }
 
 /**
@@ -158,7 +147,7 @@ ShiftAddr(  //
  */
 template <class Entry>
 constexpr auto
-ParseEntry(const Entry &entry)  //
+ParseEntry(const Entry& entry)  //
     -> std::tuple<std::tuple_element_t<0, Entry>, std::tuple_element_t<1, Entry>, size_t, size_t>
 {
   using Key = std::tuple_element_t<0, Entry>;
@@ -170,10 +159,10 @@ ParseEntry(const Entry &entry)  //
   if constexpr (kTupleSize == 4) {
     return entry;
   } else if constexpr (kTupleSize == 3) {
-    const auto &[key, payload, key_len] = entry;
+    const auto& [key, payload, key_len] = entry;
     return {key, payload, key_len, sizeof(Payload)};
   } else {
-    const auto &[key, payload] = entry;
+    const auto& [key, payload] = entry;
     return {key, payload, sizeof(Key), sizeof(Payload)};
   }
 }
@@ -188,7 +177,7 @@ ParseEntry(const Entry &entry)  //
  */
 template <class Entry>
 constexpr auto
-ParseKey(const Entry &entry)  //
+ParseKey(const Entry& entry)  //
     -> std::pair<std::tuple_element_t<0, Entry>, size_t>
 {
   using Key = std::tuple_element_t<0, Entry>;
@@ -197,13 +186,13 @@ ParseKey(const Entry &entry)  //
   static_assert(2 <= kTupleSize && kTupleSize <= 4);
 
   if constexpr (kTupleSize == 4) {
-    const auto &[key, payload, key_len, pay_len] = entry;
+    const auto& [key, payload, key_len, pay_len] = entry;
     return {key, key_len};
   } else if constexpr (kTupleSize == 3) {
-    const auto &[key, payload, key_len] = entry;
+    const auto& [key, payload, key_len] = entry;
     return {key, key_len};
   } else {
-    const auto &[key, payload] = entry;
+    const auto& [key, payload] = entry;
     return {key, sizeof(Key)};
   }
 }
@@ -211,12 +200,12 @@ ParseKey(const Entry &entry)  //
 template <class T>
 inline auto
 DeepCopy(  //
-    const T &obj,
+    const T& obj,
     [[maybe_unused]] const size_t len)  //
     -> T
 {
   if constexpr (IsVarLenData<T>()) {
-    auto *ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(kMaxVarDataSize);
+    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(kMaxVarDataSize);
     memcpy(ptr, obj, len);
     return ptr;
   } else {

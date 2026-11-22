@@ -14,20 +14,29 @@
  * limitations under the License.
  */
 
+// the corresponding header
 #include "bw_tree/component/mapping_table.hpp"
 
 // C++ standard libraries
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <thread>
+#include <utility>
+#include <vector>
 
-// external sources
-#include "gtest/gtest.h"
+// external libraries
+#include <gtest/gtest.h>
 
 // local sources
+#include "bw_tree/component/common.hpp"
+#include "bw_tree/component/logical_ptr.hpp"
 #include "bw_tree/component/varlen/delta_record.hpp"
 #include "bw_tree/component/varlen/node.hpp"
+#include "bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -54,7 +63,7 @@ class MappingTableFixture : public testing::Test
   using Node_t = varlen::Node<Key, std::less<>>;
   using Delta_t = varlen::DeltaRecord<Key, std::less<>>;
   using MappingTable_t = MappingTable<Node_t, Delta_t>;
-  using IDContainer = std::vector<LogicalPtr *>;
+  using IDContainer = std::vector<LogicalPtr*>;
 
  protected:
   /*####################################################################################
@@ -85,7 +94,7 @@ class MappingTableFixture : public testing::Test
 
     for (size_t i = 0; i < id_num; ++i) {
       const auto page_id = table_->GetNewPageID();
-      auto *lid = table_->GetLogicalPtr(page_id);
+      auto* lid = table_->GetLogicalPtr(page_id);
       lid->Store(kNullPtr);
       ids.emplace_back(lid);
     }
@@ -99,7 +108,7 @@ class MappingTableFixture : public testing::Test
   {
     // lambda function to run tests with multi-threads
     auto f = [&](std::promise<IDContainer> p, const size_t id_num) {
-      auto &&ids = GetLogicalIDs(id_num);
+      auto&& ids = GetLogicalIDs(id_num);
       p.set_value(std::move(ids));
     };
 
@@ -115,8 +124,8 @@ class MappingTableFixture : public testing::Test
     // gather results
     IDContainer ids{};
     ids.reserve(id_num * kThreadNum);
-    for (auto &&future : futures) {
-      auto &&ids_per_thread = future.get();
+    for (auto&& future : futures) {
+      auto&& ids_per_thread = future.get();
       ids.insert(ids.end(), ids_per_thread.begin(), ids_per_thread.end());
     }
 
@@ -128,10 +137,10 @@ class MappingTableFixture : public testing::Test
    *##################################################################################*/
 
   static void
-  VerifyLogicalIDs(IDContainer &ids)
+  VerifyLogicalIDs(IDContainer& ids)
   {
     std::sort(ids.begin(), ids.end());
-    auto &&actual_end = std::unique(ids.begin(), ids.end());
+    auto&& actual_end = std::unique(ids.begin(), ids.end());
 
     EXPECT_EQ(ids.end(), actual_end);
   }
@@ -153,25 +162,25 @@ class MappingTableFixture : public testing::Test
 
 TEST_F(MappingTableFixture, GetNewLogicalIDWithAFewIDsGetUniqueIDs)
 {
-  auto &&ids = GetLogicalIDs(kMappingArrayCapacity - 1);
+  auto&& ids = GetLogicalIDs(kMappingArrayCapacity - 1);
   VerifyLogicalIDs(ids);
 }
 
 TEST_F(MappingTableFixture, GetNewLogicalIDWithManyIDsGetUniqueIDs)
 {
-  auto &&ids = GetLogicalIDs(kMultipleTableCapacity);
+  auto&& ids = GetLogicalIDs(kMultipleTableCapacity);
   VerifyLogicalIDs(ids);
 }
 
 TEST_F(MappingTableFixture, GetNewLogicalIDWithAFewIDsByMultiThreadsGetUniqueIDs)
 {
-  auto &&ids = GetLogicalIDsWithMultiThreads((kMappingArrayCapacity / kThreadNum) - 1);
+  auto&& ids = GetLogicalIDsWithMultiThreads((kMappingArrayCapacity / kThreadNum) - 1);
   VerifyLogicalIDs(ids);
 }
 
 TEST_F(MappingTableFixture, GetNewLogicalIDWithManyIDsByMultiThreadsGetUniqueIDs)
 {
-  auto &&ids = GetLogicalIDsWithMultiThreads(kMultipleTableCapacity);
+  auto&& ids = GetLogicalIDsWithMultiThreads(kMultipleTableCapacity);
   VerifyLogicalIDs(ids);
 }
 

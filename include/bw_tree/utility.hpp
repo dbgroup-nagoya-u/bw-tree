@@ -66,13 +66,13 @@ enum ReturnCode {
 struct CompareAsCString {
   constexpr auto
   operator()(  //
-      const void *a,
-      const void *b) const noexcept  //
+      const void* a,
+      const void* b) const noexcept  //
       -> bool
   {
     if (a == nullptr) return false;
     if (b == nullptr) return true;
-    return strcmp(static_cast<const char *>(a), static_cast<const char *>(b)) < 0;
+    return strcmp(static_cast<const char*>(a), static_cast<const char*>(b)) < 0;
   }
 };
 
@@ -86,7 +86,7 @@ constexpr auto
 IsVarLenData()  //
     -> bool
 {
-  if constexpr (std::is_same_v<T, char *> || std::is_same_v<T, std::byte *>) {
+  if constexpr (std::is_same_v<T, char*> || std::is_same_v<T, std::byte*>) {
     return true;
   } else {
     return false;

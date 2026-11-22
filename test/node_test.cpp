@@ -18,9 +18,11 @@
 #include <memory>
 #include <vector>
 
-// external sources
-#include "external/index-fixtures/common.hpp"
-#include "gtest/gtest.h"
+// external libraries
+#include <gtest/gtest.h>
+
+// our libraries
+#include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
 #include "bw_tree/component/fixlen/node.hpp"
@@ -34,7 +36,7 @@ namespace dbgroup::index::bw_tree
  */
 template <>
 constexpr auto
-IsVarLenData<char *>()  //
+IsVarLenData<char*>()  //
     -> bool
 {
   return true;
@@ -90,7 +92,7 @@ class NodeFixture : public testing::Test
 
   static auto
   GetPage()  //
-      -> void *
+      -> void*
   {
     return ::dbgroup::memory::Allocate<NodePage>();
   }
@@ -102,7 +104,7 @@ class NodeFixture : public testing::Test
   void
   VerifyInitialRootConstructor()
   {
-    auto *raw_p = new (GetPage()) Node_t{};
+    auto* raw_p = new (GetPage()) Node_t{};
     std::unique_ptr<Node_t> node{raw_p};
 
     EXPECT_TRUE(node->IsLeaf());

@@ -23,6 +23,9 @@
 #include <mutex>
 #include <vector>
 
+// our libraries
+#include <dbgroup/lock/utility.hpp>
+
 // local sources
 #include "bw_tree/component/logical_ptr.hpp"
 
@@ -48,7 +51,7 @@ class alignas(kVMPageSize) MappingTable
    public:
     auto
     Get(const size_t pos)  //
-        -> T &
+        -> T&
     {
       return elements_[pos];
     }
@@ -58,7 +61,7 @@ class alignas(kVMPageSize) MappingTable
   };
 
   using Row = Arr<LogicalPtr>;
-  using Table = Arr<std::atomic<Row *>>;
+  using Table = Arr<std::atomic<Row*>>;
 
   /*####################################################################################
    * Public constructors and assignment operators
@@ -70,17 +73,17 @@ class alignas(kVMPageSize) MappingTable
    */
   MappingTable()
   {
-    auto *row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
-    auto *table = ::dbgroup::memory::Allocate<Table>(kVMPageSize);
+    auto* row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
+    auto* table = ::dbgroup::memory::Allocate<Table>(kVMPageSize);
     table->Get(0).store(row, std::memory_order_relaxed);
     tables_[0].store(table, std::memory_order_relaxed);
   }
 
-  MappingTable(const MappingTable &) = delete;
-  MappingTable(MappingTable &&) = delete;
+  MappingTable(const MappingTable&) = delete;
+  MappingTable(MappingTable&&) = delete;
 
-  auto operator=(const MappingTable &) -> MappingTable & = delete;
-  auto operator=(MappingTable &&) -> MappingTable & = delete;
+  auto operator=(const MappingTable&) -> MappingTable& = delete;
+  auto operator=(MappingTable&&) -> MappingTable& = delete;
 
   /*####################################################################################
    * Public destructors
@@ -100,9 +103,9 @@ class alignas(kVMPageSize) MappingTable
       const auto row_num = is_last ? ((cur_id >> kRowShift) & kIDMask) : kArrayCapacity;
       const auto col_num = is_last ? (cur_id & kIDMask) : kArrayCapacity;
 
-      auto *table = tables_[i].load(std::memory_order_relaxed);
+      auto* table = tables_[i].load(std::memory_order_relaxed);
       for (size_t j = 0; j < row_num; ++j) {
-        auto *row = table->Get(j).load(std::memory_order_relaxed);
+        auto* row = table->Get(j).load(std::memory_order_relaxed);
         for (size_t k = 0; k < col_num; ++k) {
           ReleaseLogicalPtr(row->Get(k));
         }
@@ -141,16 +144,16 @@ class alignas(kVMPageSize) MappingTable
           const auto row_id = (new_id >> kRowShift) & kIDMask;
           if (row_id < kArrayCapacity) {
             // prepare a new row
-            auto *row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
-            auto *table = tables_[(new_id >> kTabShift) & kIDMask].load(std::memory_order_relaxed);
+            auto* row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
+            auto* table = tables_[(new_id >> kTabShift) & kIDMask].load(std::memory_order_relaxed);
             table->Get(row_id).store(row, std::memory_order_relaxed);
             cnt_.store(new_id & ~kIDMask, std::memory_order_relaxed);
             return cur_id;
           }
 
           // prepare a new table
-          auto *row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
-          auto *table = ::dbgroup::memory::Allocate<Table>(kVMPageSize);
+          auto* row = ::dbgroup::memory::Allocate<Row>(kVMPageSize);
+          auto* table = ::dbgroup::memory::Allocate<Table>(kVMPageSize);
           table->Get(0).store(row, std::memory_order_relaxed);
           new_id += kTabIDUnit;
           tables_[(new_id >> kTabShift) & kIDMask].store(table, std::memory_order_relaxed);
@@ -160,7 +163,7 @@ class alignas(kVMPageSize) MappingTable
       }
 
       // wait for the other thread to prepare a new pointer array
-      BW_TREE_SPINLOCK_HINT;
+      CPP_UTILITY_SPINLOCK_HINT;
     }
   }
 
@@ -170,11 +173,11 @@ class alignas(kVMPageSize) MappingTable
    */
   [[nodiscard]] auto
   GetLogicalPtr(const uint64_t id) const  //
-      -> LogicalPtr *
+      -> LogicalPtr*
   {
-    auto *table = tables_[(id >> kTabShift) & kIDMask].load(std::memory_order_relaxed);
-    auto *row = table->Get((id >> kRowShift) & kIDMask).load(std::memory_order_relaxed);
-    return const_cast<LogicalPtr *>(&(row->Get(id & kIDMask)));
+    auto* table = tables_[(id >> kTabShift) & kIDMask].load(std::memory_order_relaxed);
+    auto* row = table->Get((id >> kRowShift) & kIDMask).load(std::memory_order_relaxed);
+    return const_cast<LogicalPtr*>(&(row->Get(id & kIDMask)));
   }
 
   /*####################################################################################
@@ -250,15 +253,15 @@ class alignas(kVMPageSize) MappingTable
    * @param lid a target logical pointer.
    */
   void
-  ReleaseLogicalPtr(LogicalPtr &lid)
+  ReleaseLogicalPtr(LogicalPtr& lid)
   {
-    auto *rec = lid.template Load<Delta *>();
+    auto* rec = lid.template Load<Delta*>();
 
     // delete delta records
     while (rec != nullptr && rec->GetDeltaType() != kNotDelta) {
-      auto *next = rec->GetNext();
+      auto* next = rec->GetNext();
       if (rec->GetDeltaType() == kMerge) {
-        ::dbgroup::memory::Release<NodePage>(rec->template GetPayload<void *>());
+        ::dbgroup::memory::Release<NodePage>(rec->template GetPayload<void*>());
       }
 
       ::dbgroup::memory::Release<DeltaPage>(rec);
@@ -278,7 +281,7 @@ class alignas(kVMPageSize) MappingTable
   size_t padding_[(kCacheLineSize - kWordSize) / kWordSize]{};
 
   /// mapping tables.
-  std::atomic<Table *> tables_[kTableCapacity]{};
+  std::atomic<Table*> tables_[kTableCapacity]{};
 };
 
 }  // namespace dbgroup::index::bw_tree::component

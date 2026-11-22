@@ -20,9 +20,11 @@
 #include <random>
 #include <vector>
 
-// external sources
-#include "external/index-fixtures/common.hpp"
-#include "gtest/gtest.h"
+// external libraries
+#include <gtest/gtest.h>
+
+// our libraries
+#include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
 #include "bw_tree/component/fixlen/delta_record.hpp"
@@ -36,7 +38,7 @@ namespace dbgroup::index::bw_tree
  */
 template <>
 constexpr auto
-IsVarLenData<char *>()  //
+IsVarLenData<char*>()  //
     -> bool
 {
   return true;
@@ -115,7 +117,7 @@ class DeltaRecordFixture : public testing::Test
 
   static auto
   GetPage()  //
-      -> void *
+      -> void*
   {
     return ::operator new(Delta_t::template GetMaxDeltaSize<Payload>());
   }
@@ -123,21 +125,21 @@ class DeltaRecordFixture : public testing::Test
   static auto
   CreateLeafInsertModifyDelta(  //
       const DeltaType type,
-      const Key &key,
-      const Payload &payload)  //
+      const Key& key,
+      const Payload& payload)  //
       -> std::unique_ptr<Delta_t>
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto *raw_p = new (GetPage()) Delta_t{type, key, key_len, payload};
+    auto* raw_p = new (GetPage()) Delta_t{type, key, key_len, payload};
     return std::unique_ptr<Delta_t>{raw_p};
   }
 
   static auto
-  CreateLeafDeleteDelta(const Key &key)  //
+  CreateLeafDeleteDelta(const Key& key)  //
       -> std::unique_ptr<Delta_t>
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto *raw_p = new (GetPage()) Delta_t{key, key_len};
+    auto* raw_p = new (GetPage()) Delta_t{key, key_len};
 
     return std::unique_ptr<Delta_t>{raw_p};
   }
@@ -145,18 +147,18 @@ class DeltaRecordFixture : public testing::Test
   static auto
   CreateSplitMergeDelta(  //
       const DeltaType type,
-      const std::unique_ptr<Delta_t> &dummy_d,
+      const std::unique_ptr<Delta_t>& dummy_d,
       const PageID dummy_pid)  //
       -> std::unique_ptr<Delta_t>
   {
-    auto *raw_p = new (GetPage()) Delta_t{type, dummy_d.get(), dummy_pid};
+    auto* raw_p = new (GetPage()) Delta_t{type, dummy_d.get(), dummy_pid};
     return std::unique_ptr<Delta_t>{raw_p};
   }
 
   static void
   CheckLowKey(  //
-      const std::unique_ptr<Delta_t> &delta,
-      const Key &key)
+      const std::unique_ptr<Delta_t>& delta,
+      const Key& key)
   {
     EXPECT_TRUE(delta->HasSameKey(key));
     EXPECT_TRUE(::dbgroup::index::test::IsEqual<KeyComp>(key, delta->GetKey()));
@@ -168,11 +170,11 @@ class DeltaRecordFixture : public testing::Test
     thread_local std::array<Record, kMaxDeltaRecordNum> arr{};
 
     if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void *)>>  //
+      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
                ::dbgroup::memory::Release<KeyWOPtr>};
 
-      const auto *top_addr = page.get();
+      const auto* top_addr = page.get();
       for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
         arr[i].key = reinterpret_cast<Key>(ShiftAddr(top_addr, i * kMaxVarDataSize));
       }
@@ -188,10 +190,10 @@ class DeltaRecordFixture : public testing::Test
   void
   VerifyLeafInsertModifyConstructor(const DeltaType type)
   {
-    const auto &key = keys_[0];
-    const auto &payload = payloads_[0];
-    const auto &delta = CreateLeafInsertModifyDelta(type, key, payload);
-    const auto &act_pay = delta->template GetPayload<Payload>();
+    const auto& key = keys_[0];
+    const auto& payload = payloads_[0];
+    const auto& delta = CreateLeafInsertModifyDelta(type, key, payload);
+    const auto& act_pay = delta->template GetPayload<Payload>();
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(type, delta->GetDeltaType());
@@ -204,8 +206,8 @@ class DeltaRecordFixture : public testing::Test
   void
   VerifyLeafDeleteConstructor()
   {
-    const auto &key = keys_[0];
-    const auto &delta = CreateLeafDeleteDelta(key);
+    const auto& key = keys_[0];
+    const auto& delta = CreateLeafDeleteDelta(key);
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kDelete, delta->GetDeltaType());
@@ -217,12 +219,12 @@ class DeltaRecordFixture : public testing::Test
   void
   VerifySplitMergeConstructor(const DeltaType type)
   {
-    const auto &key = keys_[0];
-    const auto &payload = payloads_[0];
-    const auto &dummy_d = CreateLeafInsertModifyDelta(kInsert, key, payload);
+    const auto& key = keys_[0];
+    const auto& payload = payloads_[0];
+    const auto& dummy_d = CreateLeafInsertModifyDelta(kInsert, key, payload);
 
     const PageID dummy_pid = kNullPtr;
-    const auto &delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
+    const auto& delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(type, delta->GetDeltaType());
@@ -250,7 +252,7 @@ class DeltaRecordFixture : public testing::Test
     std::vector<size_t> ids{};
     std::vector<std::unique_ptr<Delta_t>> entities{};
     std::mt19937_64 rand{kRandomSeed};
-    auto &&records = CreateTempRecords();
+    auto&& records = CreateTempRecords();
 
     for (size_t i = 0; i < kHalfDeltaNum; ++i) {
       ids.emplace_back(i);
@@ -258,13 +260,13 @@ class DeltaRecordFixture : public testing::Test
     std::shuffle(ids.begin(), ids.end(), rand);
 
     size_t count = 0;
-    for (const auto &id : ids) {
-      auto &&delta = CreateLeafInsertModifyDelta(kDelete, keys_[id], payloads_[id]);
+    for (const auto& id : ids) {
+      auto&& delta = CreateLeafInsertModifyDelta(kDelete, keys_[id], payloads_[id]);
       delta->AddByInsertionSortTo(records, count);
       entities.emplace_back(std::move(delta));
     }
-    for (const auto &id : ids) {
-      auto &&delta = CreateLeafInsertModifyDelta(kInsert, keys_[id], payloads_[id]);
+    for (const auto& id : ids) {
+      auto&& delta = CreateLeafInsertModifyDelta(kInsert, keys_[id], payloads_[id]);
       delta->AddByInsertionSortTo(records, count);
       entities.emplace_back(std::move(delta));
     }

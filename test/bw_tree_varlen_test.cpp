@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
+// the corresponding header
 #include "bw_tree/bw_tree.hpp"
 
-// external sources
-#include "external/index-fixtures/index_fixture.hpp"
+// our libraries
+#include <dbgroup/index_fixtures/index_fixture.hpp>
 
 namespace dbgroup::index::test
 {
@@ -43,16 +44,16 @@ TYPED_TEST_SUITE(IndexFixture, TestTargets);
  * Unit test definitions
  *####################################################################################*/
 
-#include "external/index-fixtures/index_fixture_test_definitions.hpp"
+#include <dbgroup/index_fixtures/index_fixture_test_definitions.hpp>
 
 TYPED_TEST(IndexFixture, CollectStatisticalDataReturnsReasonableValues)
 {
   TestFixture::PrepareData();
 
   TestFixture::FillIndex();
-  const auto &stat_data = TestFixture::index_->CollectStatisticalData();
+  const auto& stat_data = TestFixture::index_->CollectStatisticalData();
   for (size_t level = 0; level < stat_data.size(); ++level) {
-    const auto &[node_num, actual_usage, virtual_usage] = stat_data.at(level);
+    const auto& [node_num, actual_usage, virtual_usage] = stat_data.at(level);
     EXPECT_LE(actual_usage, virtual_usage);
   }
 

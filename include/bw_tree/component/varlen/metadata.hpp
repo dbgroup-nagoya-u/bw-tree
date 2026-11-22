@@ -47,17 +47,17 @@ class Metadata
       const size_t offset,
       const size_t key_length,
       const size_t total_length)
-      : offset{static_cast<uint16_t>(offset)},
-        key_len{static_cast<uint16_t>(key_length)},
-        rec_len{static_cast<uint16_t>(total_length)}
+      : offset{static_cast<uint16_t>(offset)}
+      , key_len{static_cast<uint16_t>(key_length)}
+      , rec_len{static_cast<uint16_t>(total_length)}
   {
   }
 
-  constexpr Metadata(const Metadata &) = default;
-  constexpr Metadata(Metadata &&) = default;
+  constexpr Metadata(const Metadata&) = default;
+  constexpr Metadata(Metadata&&) = default;
 
-  constexpr auto operator=(const Metadata &) -> Metadata & = default;
-  constexpr auto operator=(Metadata &&) -> Metadata & = default;
+  constexpr auto operator=(const Metadata&) -> Metadata& = default;
+  constexpr auto operator=(Metadata&&) -> Metadata& = default;
 
   /*####################################################################################
    * Public destructors

@@ -26,8 +26,9 @@
 #include <utility>
 #include <vector>
 
-// external sources
-#include "memory/epoch_based_gc.hpp"
+// our libraries
+#include <dbgroup/lock/utility.hpp>
+#include <dbgroup/memory/epoch_based_gc.hpp>
 
 // local sources
 #include "bw_tree/component/delta_chain.hpp"
@@ -78,9 +79,9 @@ class BwTree
   friend RecordIterator_t;  // call sibling scan from iterators
   using MappingTable_t = component::MappingTable<Node_t, Delta_t>;
   using DC = component::DeltaChain<Delta_t>;
-  using ConsolidateInfo = std::pair<const void *, const void *>;
+  using ConsolidateInfo = std::pair<const void*, const void*>;
   using NodeGC_t = ::dbgroup::memory::EpochBasedGC<NodePage, DeltaPage>;
-  using ScanKey = std::optional<std::tuple<const Key &, size_t, bool>>;
+  using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
 
   template <class Entry>
   using BulkIter = typename std::vector<Entry>::const_iterator;
@@ -105,20 +106,20 @@ class BwTree
       : gc_{gc_interval_microsec, gc_thread_num}
   {
     // create an empty Bw-tree
-    auto *root_node = new (GetNodePage()) Node_t{};
+    auto* root_node = new (GetNodePage()) Node_t{};
     auto root_id = mapping_table_.GetNewPageID();
-    auto *root_ptr = mapping_table_.GetLogicalPtr(root_id);
+    auto* root_ptr = mapping_table_.GetLogicalPtr(root_id);
     root_ptr->Store(root_node);
     root_.store(root_id, std::memory_order_relaxed);
 
     gc_.StartGC();
   }
 
-  BwTree(const BwTree &) = delete;
-  BwTree(BwTree &&) = delete;
+  BwTree(const BwTree&) = delete;
+  BwTree(BwTree&&) = delete;
 
-  auto operator=(const BwTree &) -> BwTree & = delete;
-  auto operator=(BwTree &&) -> BwTree & = delete;
+  auto operator=(const BwTree&) -> BwTree& = delete;
+  auto operator=(BwTree&&) -> BwTree& = delete;
 
   /*####################################################################################
    * Public destructors
@@ -144,25 +145,25 @@ class BwTree
    */
   auto
   Read(  //
-      const Key &key,
+      const Key& key,
       [[maybe_unused]] const size_t key_len = sizeof(Key))  //
       -> std::optional<Payload>
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // check whether the leaf node has a target key
-    auto &&stack = SearchLeafNode(key, kClosed);
+    auto&& stack = SearchLeafNode(key, kClosed);
 
     for (Payload payload{}; true;) {
       // check whether the node is active and has a target key
-      const auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-      const auto *head = lptr->template Load<Delta_t *>();
+      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+      const auto* head = lptr->template Load<Delta_t*>();
 
       uintptr_t out_ptr{};
       auto rc = DC::SearchRecord(head, key, out_ptr);
       switch (rc) {
         case DeltaRC::kRecordFound:
-          payload = reinterpret_cast<Delta_t *>(out_ptr)->template GetPayload<Payload>();
+          payload = reinterpret_cast<Delta_t*>(out_ptr)->template GetPayload<Payload>();
           break;
 
         case DeltaRC::kRecordNotFound:
@@ -182,7 +183,7 @@ class BwTree
         case DeltaRC::kReachBaseNode:
         default: {
           // search a target key in the base node
-          const auto *node = reinterpret_cast<Node_t *>(out_ptr);
+          const auto* node = reinterpret_cast<Node_t*>(out_ptr);
           std::tie(rc, out_ptr) = node->SearchRecord(key);
           if (rc == DeltaRC::kRecordFound) {
             payload = node->template GetPayload<Payload>(out_ptr);
@@ -205,29 +206,29 @@ class BwTree
    */
   auto
   Scan(  //
-      const ScanKey &begin_key = std::nullopt,
-      const ScanKey &end_key = std::nullopt)  //
+      const ScanKey& begin_key = std::nullopt,
+      const ScanKey& end_key = std::nullopt)  //
       -> RecordIterator_t
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
-    thread_local std::unique_ptr<void, std::function<void(void *)>>  //
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
+    thread_local std::unique_ptr<void, std::function<void(void*)>>  //
         page{::dbgroup::memory::Allocate<NodePage>(2 * kPageSize),
              ::dbgroup::memory::Release<NodePage>};
 
-    auto *node = new (page.get()) Node_t{};
+    auto* node = new (page.get()) Node_t{};
     size_t begin_pos{};
     if (begin_key) {
       // traverse to a leaf node and sort records for scanning
-      const auto &[b_key, b_key_len, b_closed] = *begin_key;
-      auto &&stack = SearchLeafNode(b_key, b_closed);
+      const auto& [b_key, b_key_len, b_closed] = *begin_key;
+      auto&& stack = SearchLeafNode(b_key, b_closed);
       begin_pos = ConsolidateForScan(node, b_key, b_closed, stack);
     } else {
-      Node_t *dummy_node = nullptr;
+      Node_t* dummy_node = nullptr;
       // traverse to the leftmost leaf node directly
-      auto &&stack = SearchLeftmostLeaf();
+      auto&& stack = SearchLeftmostLeaf();
       while (true) {
-        const auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-        const auto *head = lptr->template Load<Delta_t *>();
+        const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+        const auto* head = lptr->template Load<Delta_t*>();
         if (head->GetDeltaType() == DeltaType::kRemoveNode) continue;
         TryConsolidate(head, node, dummy_node, kIsScan);
         break;
@@ -259,20 +260,20 @@ class BwTree
    */
   auto
   Write(  //
-      const Key &key,
-      const Payload &payload,
+      const Key& key,
+      const Payload& payload,
       const size_t key_len = sizeof(Key),
       [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
       -> ReturnCode
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
-    auto &&stack = SearchLeafNode(key, kClosed);
+    auto&& stack = SearchLeafNode(key, kClosed);
 
     // insert a delta record
     const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto *write_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, payload};
+    auto* write_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, payload};
     while (true) {
       // check whether the target node includes incomplete SMOs
       const auto [head, rc] = GetHeadWithKeyCheck(key, stack);
@@ -285,7 +286,7 @@ class BwTree
       }
 
       // try to insert the delta record
-      auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+      auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
       if (lptr->CASWeak(head, write_d)) break;
     }
 
@@ -312,19 +313,19 @@ class BwTree
    */
   auto
   Insert(  //
-      const Key &key,
-      const Payload &payload,
+      const Key& key,
+      const Payload& payload,
       const size_t key_len = sizeof(Key),
       [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
-    auto &&stack = SearchLeafNode(key, kClosed);
+    auto&& stack = SearchLeafNode(key, kClosed);
 
     // insert a delta record
     const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto *insert_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, payload};
+    auto* insert_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, payload};
     auto rc = kSuccess;
     while (true) {
       // check target record's existence and get a head pointer
@@ -337,7 +338,7 @@ class BwTree
 
       // try to insert the delta record
       insert_d->SetNext(head, rec_len);
-      auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+      auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
       if (lptr->CASWeak(head, insert_d)) {
         if (insert_d->NeedConsolidation()) {
           TrySMOs(insert_d, stack);
@@ -366,18 +367,18 @@ class BwTree
    */
   auto
   Update(  //
-      const Key &key,
-      const Payload &payload,
+      const Key& key,
+      const Payload& payload,
       const size_t key_len = sizeof(Key),
       [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
-    auto &&stack = SearchLeafNode(key, kClosed);
+    auto&& stack = SearchLeafNode(key, kClosed);
 
     // insert a delta record
-    auto *modify_d = new (GetRecPage()) Delta_t{DeltaType::kModify, key, key_len, payload};
+    auto* modify_d = new (GetRecPage()) Delta_t{DeltaType::kModify, key, key_len, payload};
     auto rc = kSuccess;
     while (true) {
       // check target record's existence and get a head pointer
@@ -390,7 +391,7 @@ class BwTree
 
       // try to insert the delta record
       modify_d->SetNext(head, 0);
-      auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+      auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
       if (lptr->CASWeak(head, modify_d)) {
         if (modify_d->NeedConsolidation()) {
           TrySMOs(modify_d, stack);
@@ -415,18 +416,18 @@ class BwTree
    * @retval kKeyNotExist otherwise.
    */
   auto
-  Delete(const Key &key,
+  Delete(const Key& key,
          const size_t key_len = sizeof(Key))  //
       -> ReturnCode
   {
-    [[maybe_unused]] const auto &guard = gc_.CreateEpochGuard();
+    [[maybe_unused]] const auto& guard = gc_.CreateEpochGuard();
 
     // traverse to a target leaf node
-    auto &&stack = SearchLeafNode(key, kClosed);
+    auto&& stack = SearchLeafNode(key, kClosed);
 
     // insert a delta record
     const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto *delete_d = new (GetRecPage()) Delta_t{key, key_len};
+    auto* delete_d = new (GetRecPage()) Delta_t{key, key_len};
     auto rc = kSuccess;
     while (true) {
       // check target record's existence and get a head pointer
@@ -439,7 +440,7 @@ class BwTree
 
       // try to insert the delta record
       delete_d->SetNext(head, -rec_len);
-      auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+      auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
       if (lptr->CASWeak(head, delete_d)) {
         if (delete_d->NeedConsolidation()) {
           TrySMOs(delete_d, stack);
@@ -471,14 +472,14 @@ class BwTree
   template <class Entry>
   auto
   Bulkload(  //
-      const std::vector<Entry> &entries,
+      const std::vector<Entry>& entries,
       const size_t thread_num = 1)  //
       -> ReturnCode
   {
     if (entries.empty()) return ReturnCode::kSuccess;
 
     std::vector<NodeEntry> nodes{};
-    auto &&iter = entries.cbegin();
+    auto&& iter = entries.cbegin();
     const auto rec_num = entries.size();
     if (thread_num <= 1 || rec_num < thread_num) {
       // bulkloading with a single thread
@@ -509,7 +510,7 @@ class BwTree
       std::vector<BulkResult> partial_trees{};
       partial_trees.reserve(thread_num);
       size_t height = 1;
-      for (auto &&future : futures) {
+      for (auto&& future : futures) {
         partial_trees.emplace_back(future.get());
         const auto partial_height = partial_trees.back().first;
         height = (partial_height > height) ? partial_height : height;
@@ -518,7 +519,7 @@ class BwTree
       // align the height of partial trees
       nodes.reserve(kInnerNodeCap * thread_num);
       PageID prev_pid = kNullPtr;
-      for (auto &&[p_height, p_nodes] : partial_trees) {
+      for (auto&& [p_height, p_nodes] : partial_trees) {
         while (p_height < height) {  // NOLINT
           p_nodes = ConstructSingleLayer<NodeEntry>(p_nodes.cbegin(), p_nodes.size(), kIsInner);
           ++p_height;
@@ -540,8 +541,8 @@ class BwTree
 
     // set a new root
     const auto old_pid = root_.exchange(new_pid, std::memory_order_release);
-    auto *old_lptr = mapping_table_.GetLogicalPtr(old_pid);
-    gc_.AddGarbage<NodePage>(old_lptr->template Load<Delta_t *>());
+    auto* old_lptr = mapping_table_.GetLogicalPtr(old_pid);
+    gc_.AddGarbage<NodePage>(old_lptr->template Load<Delta_t*>());
     old_lptr->Clear();
 
     return ReturnCode::kSuccess;
@@ -648,13 +649,13 @@ class BwTree
    */
   [[nodiscard]] auto
   GetNodePage()  //
-      -> Node_t *
+      -> Node_t*
   {
-    auto *page = gc_.template GetPageIfPossible<NodePage>();
+    auto* page = gc_.template GetPageIfPossible<NodePage>();
     if (page == nullptr) {
       page = ::dbgroup::memory::Allocate<NodePage>();
     }
-    return static_cast<Node_t *>(page);
+    return static_cast<Node_t*>(page);
   }
 
   /**
@@ -664,11 +665,11 @@ class BwTree
    */
   [[nodiscard]] auto
   GetRecPage()  //
-      -> void *
+      -> void*
   {
     if (tls_delta_page_) return tls_delta_page_.release();
 
-    auto *page = gc_.template GetPageIfPossible<DeltaPage>();
+    auto* page = gc_.template GetPageIfPossible<DeltaPage>();
     return (page == nullptr) ? (::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize)) : page;
   }
 
@@ -683,19 +684,19 @@ class BwTree
    */
   template <class T>
   void
-  AddToGC(const T *head)
+  AddToGC(const T* head)
   {
     static_assert(std::is_same_v<T, Node_t> || std::is_same_v<T, Delta_t>);
 
     // delete delta records
-    const auto *garbage = reinterpret_cast<const Delta_t *>(head);
+    const auto* garbage = reinterpret_cast<const Delta_t*>(head);
     while (garbage->GetDeltaType() != DeltaType::kNotDelta) {
       // register this delta record with GC
       gc_.AddGarbage<DeltaPage>(garbage);
 
       // if the delta record is merge-delta, delete the merged sibling node
       if (garbage->GetDeltaType() == DeltaType::kMerge) {
-        auto *removed_node = garbage->template GetPayload<Node_t *>();
+        auto* removed_node = garbage->template GetPayload<Node_t*>();
         gc_.AddGarbage<NodePage>(removed_node);
       }
 
@@ -705,7 +706,7 @@ class BwTree
     }
 
     // register a base node with GC
-    gc_.AddGarbage<NodePage>(reinterpret_cast<const Node_t *>(garbage));
+    gc_.AddGarbage<NodePage>(reinterpret_cast<const Node_t*>(garbage));
   }
 
   /**
@@ -719,7 +720,7 @@ class BwTree
   CollectStatisticalData(  //
       const PageID pid,
       const size_t level,
-      std::vector<std::tuple<size_t, size_t, size_t>> &stat_data)
+      std::vector<std::tuple<size_t, size_t, size_t>>& stat_data)
   {
     // add an element for a new level
     if (stat_data.size() <= level) {
@@ -727,13 +728,13 @@ class BwTree
     }
 
     // get the head of the current logical ID
-    const auto *head = LoadValidHead(pid);
+    const auto* head = LoadValidHead(pid);
     while (head->GetDeltaType() == DeltaType::kRemoveNode) {
       head = LoadValidHead(pid);
     }
 
     // add statistical data of this node
-    auto &[node_num, actual_usage, virtual_usage] = stat_data.at(level);
+    auto& [node_num, actual_usage, virtual_usage] = stat_data.at(level);
     const auto [node_size, delta_num] = head->GetNodeUsage();
     const auto delta_size = delta_num * kDeltaRecSize;
     ++node_num;
@@ -743,9 +744,9 @@ class BwTree
     // collect data recursively
     if (!head->IsLeaf()) {
       // consolidate the node to traverse child nodes
-      auto *page = ::dbgroup::memory::Allocate<NodePage>(2 * kPageSize);
-      auto *consolidated = new (page) Node_t{!kIsLeaf};
-      Node_t *dummy_node = nullptr;
+      auto* page = ::dbgroup::memory::Allocate<NodePage>(2 * kPageSize);
+      auto* consolidated = new (page) Node_t{!kIsLeaf};
+      Node_t* dummy_node = nullptr;
       TryConsolidate(head, consolidated, dummy_node, kIsScan);
 
       for (size_t i = 0; i < consolidated->GetRecordCount(); ++i) {
@@ -769,15 +770,15 @@ class BwTree
    */
   auto
   SearchChildNode(  //
-      const Key &key,
+      const Key& key,
       const bool closed,
-      std::vector<PageID> &stack,
+      std::vector<PageID>& stack,
       const PageID target_pid = kNullPtr) const  //
       -> bool
   {
     for (uintptr_t out_ptr{}; true;) {
-      const auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-      const auto *head = lptr->template Load<Delta_t *>();
+      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+      const auto* head = lptr->template Load<Delta_t*>();
       switch (DC::SearchChildNode(head, key, closed, out_ptr)) {
         case DeltaRC::kRecordFound:
           stack.emplace_back(out_ptr);
@@ -805,7 +806,7 @@ class BwTree
         case DeltaRC::kReachBaseNode:
         default: {
           // search a child node in a base node
-          const auto *node = reinterpret_cast<Node_t *>(out_ptr);
+          const auto* node = reinterpret_cast<Node_t*>(out_ptr);
           stack.emplace_back(node->SearchChild(key, closed));
           break;
         }
@@ -824,7 +825,7 @@ class BwTree
    */
   [[nodiscard]] auto
   SearchLeafNode(  //
-      const Key &key,
+      const Key& key,
       const bool closed) const  //
       -> std::vector<PageID>
   {
@@ -834,8 +835,8 @@ class BwTree
 
     // traverse a Bw-tree
     while (true) {
-      const auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-      const auto *node = lptr->template Load<Node_t *>();
+      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+      const auto* node = lptr->template Load<Node_t*>();
       if (node->IsLeaf()) return stack;
       SearchChildNode(key, closed, stack);
     }
@@ -856,8 +857,8 @@ class BwTree
 
     // traverse a Bw-tree
     while (true) {
-      const auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-      const auto *node = lptr->template Load<Node_t *>();
+      const auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+      const auto* node = lptr->template Load<Node_t*>();
       if (node->IsLeaf()) break;
       stack.emplace_back(node->GetLeftmostChild());
     }
@@ -874,21 +875,21 @@ class BwTree
    */
   void
   SearchTargetNode(  //
-      std::vector<PageID> &stack,
-      const Key &key,
+      std::vector<PageID>& stack,
+      const Key& key,
       const PageID target_pid)
   {
     do {
       auto pid = root_.load(std::memory_order_relaxed);
-      const auto *lptr = mapping_table_.GetLogicalPtr(pid);
-      const auto *node = lptr->template Load<Node_t *>();
+      const auto* lptr = mapping_table_.GetLogicalPtr(pid);
+      const auto* node = lptr->template Load<Node_t*>();
       stack.emplace_back(pid);
 
       while (!node->IsLeaf()) {
         if (SearchChildNode(key, kClosed, stack, target_pid)) return;
         if (stack.empty()) break;
         lptr = mapping_table_.GetLogicalPtr(stack.back());
-        node = lptr->template Load<Node_t *>();
+        node = lptr->template Load<Node_t*>();
       }
     } while (stack.empty());
   }
@@ -903,15 +904,15 @@ class BwTree
    */
   auto
   LoadValidHead(const PageID pid)  //
-      -> const Delta_t *
+      -> const Delta_t*
   {
-    const auto *lptr = mapping_table_.GetLogicalPtr(pid);
+    const auto* lptr = mapping_table_.GetLogicalPtr(pid);
     while (true) {
       for (size_t i = 1; true; ++i) {
-        const auto *head = lptr->template Load<Delta_t *>();
+        const auto* head = lptr->template Load<Delta_t*>();
         if (!head->NeedWaitSMOs()) return head;
         if (i >= kRetryNum) break;
-        BW_TREE_SPINLOCK_HINT
+        CPP_UTILITY_SPINLOCK_HINT
       }
       std::this_thread::sleep_for(kShortSleep);
     }
@@ -928,15 +929,15 @@ class BwTree
    */
   auto
   GetHead(  //
-      const Key &key,
+      const Key& key,
       const bool closed,
-      std::vector<PageID> &stack,
+      std::vector<PageID>& stack,
       const PageID target_pid = kNullPtr)  //
-      -> const Delta_t *
+      -> const Delta_t*
   {
     for (uintptr_t out_ptr{}; true;) {
       // check whether the node is active and can include a target key
-      const auto *head = LoadValidHead(stack.back());
+      const auto* head = LoadValidHead(stack.back());
       switch (DC::Validate(head, key, closed, out_ptr)) {
         case DeltaRC::kKeyIsInSibling: {
           // swap a current node in a stack and retry
@@ -976,13 +977,13 @@ class BwTree
    */
   auto
   GetHeadWithKeyCheck(  //
-      const Key &key,
-      std::vector<PageID> &stack)  //
-      -> std::pair<const Delta_t *, DeltaRC>
+      const Key& key,
+      std::vector<PageID>& stack)  //
+      -> std::pair<const Delta_t*, DeltaRC>
   {
     for (uintptr_t out_ptr{}; true;) {
       // check whether the node is active and has a target key
-      const auto *head = LoadValidHead(stack.back());
+      const auto* head = LoadValidHead(stack.back());
       auto rc = DC::SearchRecord(head, key, out_ptr);
       switch (rc) {
         case DeltaRC::kRecordFound:
@@ -1007,7 +1008,7 @@ class BwTree
         case DeltaRC::kReachBaseNode:
         default: {
           // search a target key in the base node
-          rc = reinterpret_cast<Node_t *>(out_ptr)->SearchRecord(key).first;
+          rc = reinterpret_cast<Node_t*>(out_ptr)->SearchRecord(key).first;
           break;
         }
       }
@@ -1027,14 +1028,14 @@ class BwTree
    */
   auto
   GetHeadForMerge(  //
-      const Key &key,
-      const std::optional<Key> &sib_key,
-      std::vector<PageID> &stack)  //
-      -> std::pair<const Delta_t *, DeltaRC>
+      const Key& key,
+      const std::optional<Key>& sib_key,
+      std::vector<PageID>& stack)  //
+      -> std::pair<const Delta_t*, DeltaRC>
   {
     for (uintptr_t out_ptr{}; true;) {
       // check whether the node is active and has a target key
-      const auto *head = LoadValidHead(stack.back());
+      const auto* head = LoadValidHead(stack.back());
       auto key_found = false;
       auto sib_key_found = !sib_key;
       auto rc = DC::SearchForMerge(head, key, sib_key, out_ptr, key_found, sib_key_found);
@@ -1054,7 +1055,7 @@ class BwTree
 
         case DeltaRC::kReachBaseNode:
         default: {
-          const auto *node = reinterpret_cast<Node_t *>(out_ptr);
+          const auto* node = reinterpret_cast<Node_t*>(out_ptr);
           if (!key_found) {
             if (node->SearchRecord(key).first == DeltaRC::kRecordFound) {
               key_found = true;
@@ -1091,16 +1092,16 @@ class BwTree
    */
   auto
   ConsolidateForScan(  //
-      Node_t *&node,
-      const Key &begin_key,
+      Node_t*& node,
+      const Key& begin_key,
       const bool closed,
-      std::vector<PageID> &stack)  //
+      std::vector<PageID>& stack)  //
       -> size_t
   {
-    Node_t *dummy_node = nullptr;
+    Node_t* dummy_node = nullptr;
 
     while (true) {
-      const auto *head = GetHead(begin_key, closed, stack);
+      const auto* head = GetHead(begin_key, closed, stack);
       if (head->GetDeltaType() == DeltaType::kRemoveNode) continue;
       TryConsolidate(head, node, dummy_node, kIsScan);
       break;
@@ -1124,9 +1125,9 @@ class BwTree
   auto
   SiblingScan(  //
       const PageID sib_pid,
-      Node_t *node,
-      const Key &begin_key,
-      const ScanKey &end_key)  //
+      Node_t* node,
+      const Key& begin_key,
+      const ScanKey& end_key)  //
       -> RecordIterator_t
   {
     // consolidate a sibling node
@@ -1154,11 +1155,11 @@ class BwTree
     thread_local std::array<Record, kMaxDeltaRecordNum> arr{};
 
     if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void *)>>  //
+      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
                ::dbgroup::memory::Release<KeyWOPtr>};
 
-      const auto *top_addr = page.get();
+      const auto* top_addr = page.get();
       for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
         arr[i].key = reinterpret_cast<Key>(component::ShiftAddr(top_addr, i * kMaxVarDataSize));
       }
@@ -1177,19 +1178,19 @@ class BwTree
    */
   void
   TrySMOs(  //
-      Delta_t *head,
-      std::vector<PageID> &stack)
+      Delta_t* head,
+      std::vector<PageID>& stack)
   {
-    thread_local std::unique_ptr<Node_t, std::function<void(void *)>>  //
+    thread_local std::unique_ptr<Node_t, std::function<void(void*)>>  //
         tls_node{nullptr, ::dbgroup::memory::Release<NodePage>};
-    Node_t *r_node = nullptr;
+    Node_t* r_node = nullptr;
 
     // recheck other threads have modifed this delta chain
-    auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
-    if (head != lptr->template Load<Delta_t *>()) return;
+    auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
+    if (head != lptr->template Load<Delta_t*>()) return;
 
     // prepare a consolidated node
-    auto *new_node = (tls_node) ? tls_node.release() : GetNodePage();
+    auto* new_node = (tls_node) ? tls_node.release() : GetNodePage();
     switch (TryConsolidate(head, new_node, r_node)) {
       case kTrySplit:
         // we use fixed-length pages, and so splitting a node must succeed
@@ -1226,16 +1227,16 @@ class BwTree
    */
   auto
   TryConsolidate(  //
-      const Delta_t *head,
-      Node_t *new_node,
-      Node_t *&r_node,
+      const Delta_t* head,
+      Node_t* new_node,
+      Node_t*& r_node,
       const bool is_scan = false)  //
       -> SMOsRC
   {
-    thread_local std::vector<const void *> nodes{};
+    thread_local std::vector<const void*> nodes{};
     nodes.reserve(kDeltaRecordThreshold);
     nodes.clear();
-    auto &&records = CreateTempRecords();
+    auto&& records = CreateTempRecords();
 
     // sort delta records
     const auto rec_num = DC::Sort(head, records, nodes);
@@ -1275,21 +1276,21 @@ class BwTree
   template <class T>
   void
   Consolidate(  //
-      Node_t *new_node,
-      Node_t *r_node,
-      const std::vector<const void *> &nodes,
-      const std::array<Record, kMaxDeltaRecordNum> &arr,
+      Node_t* new_node,
+      Node_t* r_node,
+      const std::vector<const void*>& nodes,
+      const std::array<Record, kMaxDeltaRecordNum>& arr,
       const size_t new_rec_num,
       const bool is_scan)
   {
     constexpr auto kIsSplitLeft = true;
-    auto *l_node = (r_node != nullptr) ? new_node : nullptr;
+    auto* l_node = (r_node != nullptr) ? new_node : nullptr;
 
     // perform merge-sort to consolidate a node
     size_t offset = kPageSize * (is_scan ? 2 : 1);
     size_t j = 0;
     for (int64_t k = nodes.size() - 1; k >= 0; --k) {
-      const auto *node = reinterpret_cast<const Node_t *>(nodes[k]);
+      const auto* node = reinterpret_cast<const Node_t*>(nodes[k]);
       const auto node_rec_num = node->GetRecordCount();
 
       // check a null key for inner nodes
@@ -1299,7 +1300,7 @@ class BwTree
       }
       for (; i < node_rec_num; ++i) {
         // copy new records
-        const auto &node_key = node->GetKey(i);
+        const auto& node_key = node->GetKey(i);
         for (; j < new_rec_num && Comp{}(arr[j].key, node_key); ++j) {
           offset = Node_t::template CopyRecordFrom<T>(new_node, arr[j].ptr, offset, r_node);
         }
@@ -1345,24 +1346,24 @@ class BwTree
    */
   void
   Split(  //
-      Node_t *l_node,
-      const Node_t *r_node,
-      std::vector<PageID> &stack)
+      Node_t* l_node,
+      const Node_t* r_node,
+      std::vector<PageID>& stack)
   {
     // install the split nodes
     const auto r_pid = mapping_table_.GetNewPageID();
-    auto *r_lptr = mapping_table_.GetLogicalPtr(r_pid);
+    auto* r_lptr = mapping_table_.GetLogicalPtr(r_pid);
     r_lptr->Store(r_node);
     l_node->SetNext(r_pid);
     const auto l_pid = stack.back();
-    auto *l_lptr = mapping_table_.GetLogicalPtr(l_pid);
+    auto* l_lptr = mapping_table_.GetLogicalPtr(l_pid);
     l_lptr->Store(l_node);
     stack.pop_back();  // remove the split child node to modify its parent node
 
     // create an index-entry delta record to complete split
-    const auto *r_node_d = reinterpret_cast<const Delta_t *>(r_node);
-    auto *entry_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, r_node_d, r_pid};
-    const auto &key = r_node->GetLowKey();
+    const auto* r_node_d = reinterpret_cast<const Delta_t*>(r_node);
+    auto* entry_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, r_node_d, r_pid};
+    const auto& key = r_node->GetLowKey();
     const auto rec_len = r_node->GetLowKeyLen() + kPtrLen + kMetaLen;
 
     while (true) {
@@ -1379,12 +1380,12 @@ class BwTree
 
       // insert the delta record into a parent node
       while (true) {
-        const auto *head = GetHead(key, kClosed, stack, r_pid);
+        const auto* head = GetHead(key, kClosed, stack, r_pid);
         if (head == nullptr) break;  // the tree structure has modified, so retry
 
         // try to insert the index-entry delta record
         entry_d->SetNext(head, rec_len);
-        auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+        auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
         if (lptr->CASWeak(head, entry_d)) {
           if (entry_d->NeedConsolidation()) {
             TrySMOs(entry_d, stack);
@@ -1405,15 +1406,15 @@ class BwTree
    */
   auto
   TryRootSplit(  //
-      const Delta_t *entry_d,
+      const Delta_t* entry_d,
       const PageID old_pid)  //
       -> bool
   {
     if (root_.load(std::memory_order_relaxed) != old_pid) return false;
 
     // create a new root node
-    const auto *entry_delta_n = reinterpret_cast<const Node_t *>(entry_d);
-    auto *new_root = new (GetNodePage()) Node_t{entry_delta_n, old_pid};
+    const auto* entry_delta_n = reinterpret_cast<const Node_t*>(entry_d);
+    auto* new_root = new (GetNodePage()) Node_t{entry_delta_n, old_pid};
     const auto new_pid = mapping_table_.GetNewPageID();
     mapping_table_.GetLogicalPtr(new_pid)->Store(new_root);
 
@@ -1433,17 +1434,17 @@ class BwTree
    */
   auto
   TryMerge(  //
-      const Delta_t *head,
-      Node_t *removed_node,
-      std::vector<PageID> &stack)  //
+      const Delta_t* head,
+      Node_t* removed_node,
+      std::vector<PageID>& stack)  //
       -> bool
   {
-    auto *removed_node_d = reinterpret_cast<Delta_t *>(removed_node);
+    auto* removed_node_d = reinterpret_cast<Delta_t*>(removed_node);
 
     // insert a remove-node delta to prevent other threads from modifying this node
-    auto *remove_d = new (GetRecPage()) Delta_t{removed_node->IsLeaf()};
+    auto* remove_d = new (GetRecPage()) Delta_t{removed_node->IsLeaf()};
     const auto rem_pid = stack.back();
-    auto *rem_lptr = mapping_table_.GetLogicalPtr(rem_pid);
+    auto* rem_lptr = mapping_table_.GetLogicalPtr(rem_pid);
     if (!rem_lptr->CASStrong(head, remove_d)) {
       tls_delta_page_.reset(remove_d);
       return false;
@@ -1452,8 +1453,8 @@ class BwTree
 
     // remove the index entry before merging
     const auto del_key_len = removed_node->GetLowKeyLen();
-    const auto &del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), del_key_len);
-    auto *delete_d = TryDeleteIndexEntry(removed_node_d, del_key, del_key_len, stack);
+    const auto& del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), del_key_len);
+    auto* delete_d = TryDeleteIndexEntry(removed_node_d, del_key, del_key_len, stack);
     if (delete_d == nullptr) {
       // check this tree should be shrinked
       if (!TryRemoveRoot(removed_node, rem_pid, stack)) {
@@ -1469,7 +1470,7 @@ class BwTree
 
     // insert a merge delta into the left sibling node
     const auto rem_uintptr = reinterpret_cast<uintptr_t>(removed_node);
-    auto *merge_d = new (GetRecPage()) Delta_t{DeltaType::kMerge, removed_node_d, rem_uintptr};
+    auto* merge_d = new (GetRecPage()) Delta_t{DeltaType::kMerge, removed_node_d, rem_uintptr};
     const auto diff = removed_node->GetNodeDiff();
     while (true) {
       if (stack.empty()) {
@@ -1481,12 +1482,12 @@ class BwTree
       }
 
       while (true) {  // continue until insertion succeeds
-        const auto *sib_head = GetHead(del_key, kOpen, stack, rem_pid);
+        const auto* sib_head = GetHead(del_key, kOpen, stack, rem_pid);
         if (sib_head == nullptr) break;  // retry from searching the left sibling node
 
         // try to insert the merge-delta record
         merge_d->SetNext(sib_head, diff);
-        auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+        auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
         if (lptr->CASWeak(sib_head, merge_d)) {
           delete_d->SetSiblingPID(stack.back());  // set a shortcut
           if (merge_d->NeedConsolidation()) {
@@ -1513,20 +1514,20 @@ class BwTree
    */
   auto
   TryDeleteIndexEntry(  //
-      const Delta_t *removed_node,
-      const Key &del_key,
+      const Delta_t* removed_node,
+      const Key& del_key,
       const size_t del_key_len,
       std::vector<PageID> stack)  //
-      -> Delta_t *
+      -> Delta_t*
   {
     // check a current node can be merged
     if (stack.empty()) return nullptr;     // a root node cannot be merged
     if (del_key_len == 0) return nullptr;  // the leftmost nodes cannot be merged
 
     // insert the delta record into a parent node
-    auto *delete_d = new (GetRecPage()) Delta_t{removed_node};
+    auto* delete_d = new (GetRecPage()) Delta_t{removed_node};
     const auto rec_len = delete_d->GetKeyLength() + kPtrLen + kMetaLen;
-    const auto &sib_key = removed_node->GetHighKey();
+    const auto& sib_key = removed_node->GetHighKey();
     while (true) {
       // check the removed node is not leftmost in its parent node
       auto [head, rc] = GetHeadForMerge(del_key, sib_key, stack);
@@ -1538,7 +1539,7 @@ class BwTree
 
       // try to insert the index-delete delta record
       delete_d->SetNext(head, -rec_len);
-      auto *lptr = mapping_table_.GetLogicalPtr(stack.back());
+      auto* lptr = mapping_table_.GetLogicalPtr(stack.back());
       if (lptr->CASWeak(head, delete_d)) break;
     }
 
@@ -1559,9 +1560,9 @@ class BwTree
    */
   auto
   TryRemoveRoot(  //
-      const Node_t *root,
+      const Node_t* root,
       PageID old_pid,
-      std::vector<PageID> &stack)  //
+      std::vector<PageID>& stack)  //
       -> bool
   {
     // check a given node can be shrinked
@@ -1569,8 +1570,8 @@ class BwTree
 
     // shrink the tree by removing a useless root node
     const auto new_pid = root->GetLeftmostChild();
-    auto *new_lptr = mapping_table_.GetLogicalPtr(new_pid);
-    if (new_lptr->template Load<Node_t *>()->IsLeaf()
+    auto* new_lptr = mapping_table_.GetLogicalPtr(new_pid);
+    if (new_lptr->template Load<Node_t*>()->IsLeaf()
         || !root_.compare_exchange_strong(old_pid, new_pid, std::memory_order_relaxed)) {
       return false;
     }
@@ -1602,7 +1603,7 @@ class BwTree
       -> BulkResult
   {
     // construct a data layer (leaf nodes)
-    auto &&nodes = ConstructSingleLayer<Entry>(iter, n, kIsLeaf);
+    auto&& nodes = ConstructSingleLayer<Entry>(iter, n, kIsLeaf);
 
     // construct index layers (inner nodes)
     size_t height = 1;
@@ -1636,11 +1637,11 @@ class BwTree
     nodes.reserve((n / (is_inner ? kInnerNodeCap : kLeafNodeCap)) + 1);
 
     // load child nodes into parent nodes
-    const auto &iter_end = iter + n;
-    for (Node_t *prev_node = nullptr; iter < iter_end;) {
-      auto *node = new (GetNodePage()) Node_t{is_inner};
+    const auto& iter_end = iter + n;
+    for (Node_t* prev_node = nullptr; iter < iter_end;) {
+      auto* node = new (GetNodePage()) Node_t{is_inner};
       const auto pid = mapping_table_.GetNewPageID();
-      auto *lptr = mapping_table_.GetLogicalPtr(pid);
+      auto* lptr = mapping_table_.GetLogicalPtr(pid);
       lptr->Store(node);
       node->template Bulkload<Entry>(iter, iter_end, prev_node, pid, nodes, is_inner);
       prev_node = node;
@@ -1696,8 +1697,8 @@ class BwTree
   NodeGC_t gc_{};
 
   /// a thread-local delta-record page to reuse
-  inline static thread_local std::unique_ptr<void, std::function<void(void *)>>  //
-      tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};           // NOLINT
+  inline static thread_local std::unique_ptr<void, std::function<void(void*)>>  //
+      tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};          // NOLINT
 };
 
 /*######################################################################################

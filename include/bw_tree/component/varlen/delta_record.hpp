@@ -23,6 +23,9 @@
 #include <utility>
 #include <vector>
 
+// our libraries
+#include <dbgroup/lock/utility.hpp>
+
 // local sources
 #include "bw_tree/component/logical_ptr.hpp"
 #include "bw_tree/component/varlen/metadata.hpp"
@@ -59,7 +62,7 @@ class DeltaRecord
    */
   struct Record {
     Key key;
-    const void *ptr;
+    const void* ptr;
   };
 
   /*####################################################################################
@@ -78,10 +81,12 @@ class DeltaRecord
   template <class T>
   DeltaRecord(  //
       const DeltaType delta_type,
-      const Key &key,
+      const Key& key,
       const size_t key_len,
-      const T &payload)
-      : is_inner_{kLeaf}, delta_type_{delta_type}, meta_{kHeaderLen, key_len, key_len + sizeof(T)}
+      const T& payload)
+      : is_inner_{kLeaf}
+      , delta_type_{delta_type}
+      , meta_{kHeaderLen, key_len, key_len + sizeof(T)}
   {
     const auto offset = SetKey(kHeaderLen, key, key_len);
     SetPayload(offset, payload);
@@ -94,9 +99,11 @@ class DeltaRecord
    * @param key_len the length of a key.
    */
   DeltaRecord(  //
-      const Key &key,
+      const Key& key,
       const size_t key_len)
-      : is_inner_{kLeaf}, delta_type_{kDelete}, meta_{kHeaderLen, key_len, key_len}
+      : is_inner_{kLeaf}
+      , delta_type_{kDelete}
+      , meta_{kHeaderLen, key_len, key_len}
   {
     SetKey(kHeaderLen, key, key_len);
   }
@@ -114,10 +121,10 @@ class DeltaRecord
    */
   DeltaRecord(  //
       const DeltaType d_type,
-      const DeltaRecord *r_node,
+      const DeltaRecord* r_node,
       const PageID r_pid)
-      : is_inner_{d_type == kInsert ? static_cast<uint16_t>(kInner) : r_node->is_inner_},
-        delta_type_{d_type}
+      : is_inner_{d_type == kInsert ? static_cast<uint16_t>(kInner) : r_node->is_inner_}
+      , delta_type_{d_type}
   {
     // copy a lowest key
     auto key_len = r_node->meta_.key_len;
@@ -138,7 +145,9 @@ class DeltaRecord
    *
    * @param removed_node a removed node.
    */
-  explicit DeltaRecord(const DeltaRecord *removed_node) : is_inner_{kInner}, delta_type_{kDelete}
+  explicit DeltaRecord(const DeltaRecord* removed_node)
+      : is_inner_{kInner}
+      , delta_type_{kDelete}
   {
     // copy a lowest key
     const auto low_meta = removed_node->meta_;
@@ -149,7 +158,7 @@ class DeltaRecord
 
     // set a sibling node
     offset += low_key_len;
-    auto *payload = reinterpret_cast<std::atomic<PageID> *>(ShiftAddr(this, offset));
+    auto* payload = reinterpret_cast<std::atomic<PageID>*>(ShiftAddr(this, offset));
     payload->store(kNullPtr, std::memory_order_relaxed);
     offset += kPtrLen;
 
@@ -166,7 +175,8 @@ class DeltaRecord
    * @param is_leaf a flag for indicating leaf nodes.
    */
   explicit DeltaRecord(const bool is_leaf)
-      : is_inner_{static_cast<uint16_t>(!is_leaf)}, delta_type_{kRemoveNode}
+      : is_inner_{static_cast<uint16_t>(!is_leaf)}
+      , delta_type_{kRemoveNode}
   {
   }
 
@@ -174,11 +184,11 @@ class DeltaRecord
    * Public assignment operators
    *##################################################################################*/
 
-  DeltaRecord(const DeltaRecord &) = delete;
-  DeltaRecord(DeltaRecord &&) noexcept = delete;
+  DeltaRecord(const DeltaRecord&) = delete;
+  DeltaRecord(DeltaRecord&&) noexcept = delete;
 
-  auto operator=(const DeltaRecord &) -> DeltaRecord & = delete;
-  auto operator=(DeltaRecord &&) noexcept -> DeltaRecord & = delete;
+  auto operator=(const DeltaRecord&) -> DeltaRecord& = delete;
+  auto operator=(DeltaRecord&&) noexcept -> DeltaRecord& = delete;
 
   /*####################################################################################
    * Public destructors
@@ -218,10 +228,10 @@ class DeltaRecord
    * @retval false otherwise.
    */
   [[nodiscard]] auto
-  HasSameKey(const Key &key) const  //
+  HasSameKey(const Key& key) const  //
       -> bool
   {
-    const auto &rec_key = GetKey();
+    const auto& rec_key = GetKey();
     return !Comp{}(key, rec_key) && !Comp{}(rec_key, key);
   }
 
@@ -233,11 +243,11 @@ class DeltaRecord
    */
   [[nodiscard]] auto
   LowKeyIsLE(  //
-      const Key &key,
+      const Key& key,
       const bool closed) const  //
       -> bool
   {
-    const auto &low_key = GetKey();
+    const auto& low_key = GetKey();
     return Comp{}(low_key, key) || (closed && !Comp{}(key, low_key));
   }
 
@@ -249,11 +259,11 @@ class DeltaRecord
    */
   [[nodiscard]] auto
   HighKeyIsGE(  //
-      const Key &key,
+      const Key& key,
       const bool closed) const  //
       -> bool
   {
-    const auto &high_key = GetHighKey();
+    const auto& high_key = GetHighKey();
     return !high_key || Comp{}(key, *high_key) || (closed && !Comp{}(*high_key, key));
   }
 
@@ -319,7 +329,7 @@ class DeltaRecord
       -> std::pair<size_t, size_t>
   {
     size_t delta_num = 0;
-    const auto *cur = this;
+    const auto* cur = this;
     for (; cur->delta_type_ != kNotDelta; cur = cur->GetNext()) {
       ++delta_num;
     }
@@ -333,7 +343,7 @@ class DeltaRecord
    * @tparam T an expected class to be loaded.
    * @return a pointer to the next object.
    */
-  template <class T = DeltaRecord *>
+  template <class T = DeltaRecord*>
   [[nodiscard]] constexpr auto
   GetNext() const  //
       -> T
@@ -353,7 +363,7 @@ class DeltaRecord
 
     Key key;
     if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void *)>>  //
+      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
                   ::dbgroup::memory::Release<KeyWOPtr>};
 
@@ -384,7 +394,7 @@ class DeltaRecord
    */
   void
   SetNext(  //
-      const DeltaRecord *next,
+      const DeltaRecord* next,
       const int64_t diff)
   {
     rec_count_ = (next->delta_type_ == kNotDelta) ? 1 : next->rec_count_ + 1;
@@ -415,7 +425,7 @@ class DeltaRecord
   {
     Key key;
     if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void *)>>  //
+      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
                   ::dbgroup::memory::Release<KeyWOPtr>};
 
@@ -431,7 +441,7 @@ class DeltaRecord
    * @tparam T a class of expected payloads.
    * @return a payload in this record.
    */
-  template <class T = void *>
+  template <class T = void*>
   [[nodiscard]] auto
   GetPayload() const  //
       -> T
@@ -448,13 +458,13 @@ class DeltaRecord
   GetPayloadAtomically() const  //
       -> uintptr_t
   {
-    const auto *payload_addr = reinterpret_cast<std::atomic_uintptr_t *>(GetPayloadAddr());
+    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr());
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto payload = payload_addr->load(std::memory_order_relaxed);
         if (payload != kNullPtr) return payload;
         if (i >= kRetryNum) break;
-        BW_TREE_SPINLOCK_HINT
+        CPP_UTILITY_SPINLOCK_HINT
       }
       std::this_thread::sleep_for(kShortSleep);
     }
@@ -468,7 +478,7 @@ class DeltaRecord
   void
   SetSiblingPID(const PageID left_pid)
   {
-    auto *payload = reinterpret_cast<std::atomic<PageID> *>(GetPayloadAddr());
+    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr());
     payload->store(left_pid, std::memory_order_relaxed);
   }
 
@@ -500,8 +510,8 @@ class DeltaRecord
    */
   void
   AddByInsertionSortTo(  //
-      std::array<Record, kMaxDeltaRecordNum> &arr,
-      size_t &count) const
+      std::array<Record, kMaxDeltaRecordNum>& arr,
+      size_t& count) const
   {
     // copy a current key
     Record cur{Key{}, this};
@@ -557,7 +567,7 @@ class DeltaRecord
    */
   [[nodiscard]] constexpr auto
   GetKeyAddr(const Metadata meta) const  //
-      -> void *
+      -> void*
   {
     return ShiftAddr(this, meta.offset);
   }
@@ -567,7 +577,7 @@ class DeltaRecord
    */
   [[nodiscard]] constexpr auto
   GetPayloadAddr() const  //
-      -> void *
+      -> void*
   {
     return ShiftAddr(this, meta_.offset + meta_.key_len);
   }
@@ -583,7 +593,7 @@ class DeltaRecord
   auto
   SetKey(  //
       size_t offset,
-      const Key &key,
+      const Key& key,
       [[maybe_unused]] const size_t key_len)  //
       -> size_t
   {
@@ -610,7 +620,7 @@ class DeltaRecord
   auto
   SetPayload(  //
       size_t offset,
-      const T &payload)  //
+      const T& payload)  //
       -> size_t
   {
     memcpy(ShiftAddr(this, offset), &payload, sizeof(T));

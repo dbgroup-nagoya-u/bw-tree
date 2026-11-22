@@ -40,7 +40,7 @@ class RecordIterator
    * Type aliases
    *##################################################################################*/
 
-  using ScanKey = std::optional<std::tuple<const Key &, size_t, bool>>;
+  using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
   using BwTree_t = BwTree<Key, Payload, Comp, kIsVarLen>;
   using Node_t = typename BwTree_t::Node_t;
 
@@ -59,18 +59,18 @@ class RecordIterator
    * @param is_end a flag for indicating a current node is rightmost in scan-range.
    */
   RecordIterator(  //
-      BwTree_t *bw_tree,
-      Node_t *node,
+      BwTree_t* bw_tree,
+      Node_t* node,
       size_t begin_pos,
       size_t end_pos,
       const ScanKey end_key,
       const bool is_end)
-      : bw_tree_{bw_tree},
-        node_{node},
-        rec_count_{end_pos},
-        current_pos_{begin_pos},
-        end_key_{std::move(end_key)},
-        is_end_{is_end}
+      : bw_tree_{bw_tree}
+      , node_{node}
+      , rec_count_{end_pos}
+      , current_pos_{begin_pos}
+      , end_key_{std::move(end_key)}
+      , is_end_{is_end}
   {
   }
 
@@ -83,22 +83,25 @@ class RecordIterator
    * @param is_end a flag for indicating a current node is rightmost in scan-range.
    */
   RecordIterator(  //
-      Node_t *node,
+      Node_t* node,
       size_t begin_pos,
       size_t end_pos,
       const bool is_end)
-      : node_{node}, rec_count_{end_pos}, current_pos_{begin_pos}, is_end_{is_end}
+      : node_{node}
+      , rec_count_{end_pos}
+      , current_pos_{begin_pos}
+      , is_end_{is_end}
   {
   }
 
-  RecordIterator(const RecordIterator &) = delete;
-  RecordIterator(RecordIterator &&) = delete;
+  RecordIterator(const RecordIterator&) = delete;
+  RecordIterator(RecordIterator&&) = delete;
 
-  auto operator=(const RecordIterator &) -> RecordIterator & = delete;
+  auto operator=(const RecordIterator&) -> RecordIterator& = delete;
 
   constexpr auto
-  operator=(RecordIterator &&obj) noexcept  //
-      -> RecordIterator &
+  operator=(RecordIterator&& obj) noexcept  //
+      -> RecordIterator&
   {
     node_ = obj.node_;
     rec_count_ = obj.rec_count_;
@@ -173,7 +176,7 @@ class RecordIterator
       if (is_end_) return false;                   // this node is the end of range-scan
 
       // go to the next sibling node and continue scanning
-      const auto &next_key = node_->GetHighKey();
+      const auto& next_key = node_->GetHighKey();
       const auto sib_pid = node_->template GetNext<PageID>();
       *this = bw_tree_->SiblingScan(sib_pid, node_, next_key, end_key_);
     }
@@ -205,10 +208,10 @@ class RecordIterator
    *##################################################################################*/
 
   /// a pointer to a BwTree_t for sibling scanning.
-  BwTree_t *bw_tree_{nullptr};
+  BwTree_t* bw_tree_{nullptr};
 
   /// the pointer to a node that includes partial scan results.
-  Node_t *node_{nullptr};
+  Node_t* node_{nullptr};
 
   /// the number of records in this node.
   size_t rec_count_{0};

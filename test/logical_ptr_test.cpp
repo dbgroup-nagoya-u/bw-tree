@@ -14,10 +14,17 @@
  * limitations under the License.
  */
 
+// the corresponding header
 #include "bw_tree/component/logical_ptr.hpp"
 
-// external sources
-#include "gtest/gtest.h"
+// C++ standard libraries
+#include <cstdint>
+
+// external libraries
+#include <gtest/gtest.h>
+
+// local sources
+#include "bw_tree/component/common.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {

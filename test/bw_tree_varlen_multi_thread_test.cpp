@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
+// the corresponding header
 #include "bw_tree/bw_tree.hpp"
 
-// external sources
-#include "external/index-fixtures/index_fixture_multi_thread.hpp"
+// our libraries
+#include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>
 
 namespace dbgroup::index::test
 {
@@ -43,6 +44,6 @@ TYPED_TEST_SUITE(IndexMultiThreadFixture, TestTargets);
  * Unit test definitions
  *####################################################################################*/
 
-#include "external/index-fixtures/index_fixture_multi_thread_test_definitions.hpp"
+#include <dbgroup/index_fixtures/index_fixture_multi_thread_test_definitions.hpp>
 
 }  // namespace dbgroup::index::test

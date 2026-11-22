@@ -42,8 +42,8 @@ class Node
    * Type aliases
    *##################################################################################*/
 
-  using ScanKey = std::optional<std::tuple<const Key &, size_t, bool>>;
-  using ConsolidateInfo = std::pair<const void *, const void *>;
+  using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
+  using ConsolidateInfo = std::pair<const void*, const void*>;
   template <class Entry>
   using BulkIter = typename std::vector<Entry>::const_iterator;
   using NodeEntry = std::tuple<Key, PageID, size_t>;
@@ -58,7 +58,7 @@ class Node
    */
   struct Record {
     Key key;
-    const void *ptr;
+    const void* ptr;
   };
 
   /*####################################################################################
@@ -70,10 +70,10 @@ class Node
    *
    */
   constexpr explicit Node(const bool is_inner = false)
-      : is_inner_{static_cast<NodeType>(is_inner)},
-        delta_type_{kNotDelta},
-        has_low_key_{0},
-        has_high_key_{0}
+      : is_inner_{static_cast<NodeType>(is_inner)}
+      , delta_type_{kNotDelta}
+      , has_low_key_{0}
+      , has_high_key_{0}
   {
   }
 
@@ -84,25 +84,25 @@ class Node
    * @param left_pid the page ID of a split-left child.
    */
   Node(  //
-      const Node *split_d,
+      const Node* split_d,
       const PageID left_pid)
-      : is_inner_{kInner},
-        delta_type_{kNotDelta},
-        has_low_key_{0},
-        has_high_key_{0},
-        rec_count_{2},
-        node_size_{kHeaderLen + 2 * (kKeyLen + kPtrLen)}
+      : is_inner_{kInner}
+      , delta_type_{kNotDelta}
+      , has_low_key_{0}
+      , has_high_key_{0}
+      , rec_count_{2}
+      , node_size_{kHeaderLen + 2 * (kKeyLen + kPtrLen)}
   {
     keys_[1] = split_d->low_key_;
     const auto offset = SetPayload(kPageSize, left_pid) - kPtrLen;
     memcpy(ShiftAddr(this, offset), split_d->keys_, kPtrLen);
   }
 
-  Node(const Node &) = delete;
-  Node(Node &&) = delete;
+  Node(const Node&) = delete;
+  Node(Node&&) = delete;
 
-  Node &operator=(const Node &) = delete;
-  Node &operator=(Node &&) = delete;
+  Node& operator=(const Node&) = delete;
+  Node& operator=(Node&&) = delete;
 
   /*####################################################################################
    * Public destructors
@@ -178,7 +178,7 @@ class Node
    * @tparam T a expected class to be loaded.
    * @return a pointer to the next object.
    */
-  template <class T = const Node *>
+  template <class T = const Node*>
   [[nodiscard]] constexpr auto
   GetNext() const  //
       -> T
@@ -255,7 +255,7 @@ class Node
    */
   [[nodiscard]] auto
   GetKey(const size_t pos) const  //
-      -> const Key &
+      -> const Key&
   {
     return keys_[pos];
   }
@@ -301,8 +301,8 @@ class Node
   GetLeftmostChild() const  //
       -> PageID
   {
-    const auto *cur = this;
-    for (; cur->delta_type_ != kNotDelta; cur = cur->template GetNext<const Node *>()) {
+    const auto* cur = this;
+    for (; cur->delta_type_ != kNotDelta; cur = cur->template GetNext<const Node*>()) {
       // go to the next delta record or base node
     }
 
@@ -328,14 +328,14 @@ class Node
    * @return the pair of record's existence and the searched position.
    */
   [[nodiscard]] auto
-  SearchRecord(const Key &key) const  //
+  SearchRecord(const Key& key) const  //
       -> std::pair<DeltaRC, size_t>
   {
     int64_t begin_pos = is_inner_ & ~static_cast<size_t>(has_low_key_);
     int64_t end_pos = rec_count_ - 1;
     while (begin_pos <= end_pos) {
       const size_t pos = (begin_pos + end_pos) >> 1UL;  // NOLINT
-      const auto &index_key = keys_[pos];
+      const auto& index_key = keys_[pos];
 
       if (Comp{}(key, index_key)) {  // a target key is in a left side
         end_pos = pos - 1;
@@ -361,7 +361,7 @@ class Node
    */
   [[nodiscard]] auto
   SearchChild(  //
-      const Key &key,
+      const Key& key,
       const bool closed) const  //
       -> PageID
   {
@@ -369,7 +369,7 @@ class Node
     int64_t end_pos = rec_count_ - 1;
     while (begin_pos <= end_pos) {
       const size_t pos = (begin_pos + end_pos) >> 1UL;  // NOLINT
-      const auto &index_key = keys_[pos];
+      const auto& index_key = keys_[pos];
 
       if (Comp{}(key, index_key)) {  // a target key is in a left side
         end_pos = pos - 1;
@@ -392,13 +392,13 @@ class Node
    * @retval 2nd: the end position for scanning.
    */
   [[nodiscard]] auto
-  SearchEndPositionFor(const ScanKey &end_key) const  //
+  SearchEndPositionFor(const ScanKey& end_key) const  //
       -> std::pair<bool, size_t>
   {
     const auto is_end = IsRightmostOf(end_key);
     size_t end_pos{};
     if (is_end && end_key) {
-      const auto &[e_key, e_key_len, e_closed] = *end_key;
+      const auto& [e_key, e_key_len, e_closed] = *end_key;
       const auto [rc, pos] = SearchRecord(e_key);
       end_pos = (rc == kRecordFound && e_closed) ? pos + 1 : pos;
     } else {
@@ -420,7 +420,7 @@ class Node
    * @return an initial offset.
    */
   auto
-  CopyLowKeyFrom(const void *node_addr)  //
+  CopyLowKeyFrom(const void* node_addr)  //
       -> size_t
   {
     // prepare a node that has the lowest key
@@ -430,7 +430,7 @@ class Node
       low_key_ = keys_[0];
     } else {
       // this node is a consolidated node, and so the given node has the lowest key
-      const auto *node = reinterpret_cast<const Node *>(node_addr);
+      const auto* node = reinterpret_cast<const Node*>(node_addr);
       has_low_key_ = node->has_low_key_;
       low_key_ = node->low_key_;
     }
@@ -447,12 +447,12 @@ class Node
    */
   void
   CopyHighKeyFrom(  //
-      const void *node_addr,
+      const void* node_addr,
       [[maybe_unused]] size_t offset,
       const bool is_split_left = false)
   {
     // prepare a node that has the highest key, and copy the next logical ID
-    const auto *node = reinterpret_cast<const Node *>(node_addr);
+    const auto* node = reinterpret_cast<const Node*>(node_addr);
     if (is_split_left) {
       has_high_key_ = 1;
       high_key_ = node->keys_[0];
@@ -476,11 +476,11 @@ class Node
   template <class T>
   static auto
   CopyRecordFrom(  //
-      Node *&node,
-      const Node *orig_node,
+      Node*& node,
+      const Node* orig_node,
       const size_t pos,
       size_t offset,
-      Node *&r_node)  //
+      Node*& r_node)  //
       -> size_t
   {
     constexpr auto kRecLen = sizeof(Key) + sizeof(T);
@@ -513,15 +513,15 @@ class Node
   template <class T>
   static auto
   CopyRecordFrom(  //
-      Node *&node,
-      const void *rec_ptr,
+      Node*& node,
+      const void* rec_ptr,
       size_t offset,
-      Node *&r_node)  //
+      Node*& r_node)  //
       -> size_t
   {
     constexpr auto kRecLen = sizeof(Key) + sizeof(T);
 
-    const auto *rec = reinterpret_cast<const Node *>(rec_ptr);
+    const auto* rec = reinterpret_cast<const Node*>(rec_ptr);
     if (rec->delta_type_ != kDelete) {
       // copy a record from the given node
       node->keys_[node->rec_count_++] = rec->low_key_;
@@ -558,11 +558,11 @@ class Node
   template <class Entry>
   void
   Bulkload(  //
-      BulkIter<Entry> &iter,
-      const BulkIter<Entry> &iter_end,
-      Node *prev_node,
+      BulkIter<Entry>& iter,
+      const BulkIter<Entry>& iter_end,
+      Node* prev_node,
       PageID this_pid,
-      std::vector<NodeEntry> &nodes,
+      std::vector<NodeEntry>& nodes,
       [[maybe_unused]] const bool is_inner)
   {
     using Payload = std::tuple_element_t<1, Entry>;
@@ -577,7 +577,7 @@ class Node
       node_size_ += kRecLen;
 
       // insert an entry into this node
-      const auto &[key, payload, key_len, pay_len] = ParseEntry(*iter);
+      const auto& [key, payload, key_len, pay_len] = ParseEntry(*iter);
       offset = SetPayload(offset, payload);
       keys_[rec_count_++] = key;
     }
@@ -607,15 +607,15 @@ class Node
   LinkVerticalBorderNodes(  //
       PageID left_pid,
       PageID right_pid,
-      const MappingTable &m_table)
+      const MappingTable& m_table)
   {
     if (left_pid == kNullPtr) return;
 
     while (true) {
-      const auto *left_lptr = m_table.GetLogicalPtr(left_pid);
-      auto *left_node = left_lptr->template Load<Node *>();
-      const auto *right_lptr = m_table.GetLogicalPtr(right_pid);
-      auto *right_node = right_lptr->template Load<Node *>();
+      const auto* left_lptr = m_table.GetLogicalPtr(left_pid);
+      auto* left_node = left_lptr->template Load<Node*>();
+      const auto* right_lptr = m_table.GetLogicalPtr(right_pid);
+      auto* right_node = right_lptr->template Load<Node*>();
 
       left_node->LinkNext(right_pid, right_node);
       if (left_node->is_inner_ == kLeaf) return;  // all the border nodes are linked
@@ -637,12 +637,12 @@ class Node
   static void
   RemoveLeftmostKeys(  //
       PageID pid,
-      const MappingTable &m_table)
+      const MappingTable& m_table)
   {
     while (true) {
       // remove the lowest key
-      const auto *lptr = m_table.GetLogicalPtr(pid);
-      auto *node = lptr->template Load<Node *>();
+      const auto* lptr = m_table.GetLogicalPtr(pid);
+      auto* node = lptr->template Load<Node*>();
       node->has_low_key_ = 0;
       if (node->is_inner_ == kLeaf) return;
 
@@ -675,13 +675,13 @@ class Node
    * @retval false otherwise.
    */
   [[nodiscard]] auto
-  IsRightmostOf(const ScanKey &end_key) const  //
+  IsRightmostOf(const ScanKey& end_key) const  //
       -> bool
   {
     if (!has_high_key_) return true;  // the rightmost node
     if (!end_key) return false;       // perform full scan
 
-    const auto &[end_k, dummy, closed] = *end_key;
+    const auto& [end_k, dummy, closed] = *end_key;
     return Comp{}(end_k, high_key_) || (!closed && !Comp{}(high_key_, end_k));
   }
 
@@ -692,7 +692,7 @@ class Node
   template <class T>
   [[nodiscard]] constexpr auto
   GetPayloadAddr(const size_t pos) const  //
-      -> void *
+      -> void*
   {
     constexpr size_t kPageAlign = kPageSize - 1;
     const auto page_size = (node_size_ + kPageAlign) & ~kPageAlign;
@@ -711,7 +711,7 @@ class Node
   auto
   SetPayload(  //
       size_t offset,
-      const T &payload)  //
+      const T& payload)  //
       -> size_t
   {
     offset -= sizeof(T);
@@ -732,7 +732,7 @@ class Node
   void
   LinkNext(  //
       const PageID right_pid,
-      Node *right_node)
+      Node* right_node)
   {
     // set a sibling link
     next_ = right_pid;

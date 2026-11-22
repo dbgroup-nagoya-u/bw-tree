@@ -38,11 +38,11 @@ class LogicalPtr
 
   constexpr LogicalPtr() = default;
 
-  LogicalPtr(const LogicalPtr &) = delete;
-  LogicalPtr(LogicalPtr &&) = delete;
+  LogicalPtr(const LogicalPtr&) = delete;
+  LogicalPtr(LogicalPtr&&) = delete;
 
-  auto operator=(const LogicalPtr &) -> LogicalPtr & = delete;
-  auto operator=(LogicalPtr &&) -> LogicalPtr & = delete;
+  auto operator=(const LogicalPtr&) -> LogicalPtr& = delete;
+  auto operator=(LogicalPtr&&) -> LogicalPtr& = delete;
 
   /*####################################################################################
    * Public destructors

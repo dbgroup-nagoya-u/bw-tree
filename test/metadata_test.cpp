@@ -14,10 +14,14 @@
  * limitations under the License.
  */
 
+// the corresponding header
 #include "bw_tree/component/varlen/metadata.hpp"
 
-// external sources
-#include "gtest/gtest.h"
+// C++ standard libraries
+#include <cstddef>
+
+// external libraries
+#include <gtest/gtest.h>
 
 namespace dbgroup::index::bw_tree::component::varlen::test
 {
