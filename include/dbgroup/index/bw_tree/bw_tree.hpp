@@ -63,9 +63,9 @@ template <class Key, class Payload, class Comp = ::std::less<Key>>
 class BwTree
 {
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using KeyWOPtr = std::remove_pointer_t<Key>;
   using PageID = uint64_t;
@@ -98,9 +98,9 @@ class BwTree
   using BulkFuture = std::future<BulkResult>;
 #endif
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public type declarations
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// @brief A class of keys.
   using KeyType = Key;
@@ -111,9 +111,9 @@ class BwTree
   /// @brief A buffer for receiving payloads from this index.
   using PayloadBuf = ::dbgroup::index::PayloadBuf<Payload, kMaxVarDataSize>;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors and assignment operators
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct a new BwTree object.
@@ -143,9 +143,9 @@ class BwTree
   auto operator=(const BwTree&) -> BwTree& = delete;
   auto operator=(BwTree&&) -> BwTree& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Destroy the BwTree object.
@@ -183,9 +183,9 @@ class BwTree
     }
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public read APIs
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Read the payload corresponding to a given key if it exists.
@@ -258,9 +258,9 @@ class BwTree
   }
 
 #endif
-  /*####################################################################################
+  /*##########################################################################*
    * Public write APIs
-   *##################################################################################*/
+   *##########################################################################*/
 
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
@@ -473,9 +473,9 @@ class BwTree
     return rc;
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public bulkload API
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Bulkload specified kay/payload pairs.
@@ -568,9 +568,9 @@ class BwTree
     return ReturnCode::kSuccess;
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Collect statistical data of this tree.
@@ -594,9 +594,9 @@ class BwTree
 #endif
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// an expected maximum height of a tree.
   static constexpr size_t kExpectedTreeHeight = 8;
@@ -665,16 +665,17 @@ class BwTree
     kAlreadyConsolidated,
   };
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal utility functions
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Allocate or reuse a memory region for a base node.
    *
    * @returns the reserved memory page.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetNodePage()  //
       -> void*
   {
@@ -691,7 +692,8 @@ class BwTree
    * @param page a page to be released.
    */
   void
-  FreePage(void* page) const
+  FreePage(  //
+      void* page) const
   {
     ::operator delete(page, GetAlignValOnVirtualPages(page_size_));
   }
@@ -704,7 +706,8 @@ class BwTree
    * @note For fixed-length keys/payloads, this function always reserves the maximum
    * size of delta records to reuse them.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetRecPage(                              //
       [[maybe_unused]] const size_t size)  //
       -> void*
@@ -730,7 +733,8 @@ class BwTree
    * @param page a memory region to be released.
    */
   void
-  ReleaseRecPage(void* page)
+  ReleaseRecPage(  //
+      void* page)
   {
     if constexpr (DeltaPage::kReusePages) {
       tls_delta_page_.reset(page);
@@ -748,7 +752,8 @@ class BwTree
    * @param head the head pointer of a target delta-chain.
    */
   void
-  AddToGC(const Header_t* head)
+  AddToGC(  //
+      const Header_t* head)
   {
     // delete delta records
     const auto* garbage = head;
@@ -887,7 +892,8 @@ class BwTree
    * @param closed a flag for indicating closed/open-interval.
    * @return a stack of traversed nodes.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   SearchLeafNode(  //
       const Key& key,
       const bool closed) const  //
@@ -912,7 +918,8 @@ class BwTree
    *
    * @return a stack of traversed nodes.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   SearchLeftmostLeaf() const  //
       -> std::vector<PageID>
   {
@@ -966,7 +973,8 @@ class BwTree
    * @return a head of a delta chain.
    */
   auto
-  LoadValidHead(const PageID pid)  //
+  LoadValidHead(         //
+      const PageID pid)  //
       -> const Delta_t*
   {
     while (true) {
@@ -1197,9 +1205,9 @@ class BwTree
 
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
-  /*####################################################################################
+  /*##########################################################################*
    * Internal scan utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Perform consolidation for scanning.
@@ -1262,9 +1270,9 @@ class BwTree
   }
 
 #endif
-  /*####################################################################################
+  /*##########################################################################*
    * Internal structure modifications
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Create a temporary array for sorting delta records.
@@ -1687,9 +1695,9 @@ class BwTree
 
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
-  /*####################################################################################
+  /*##########################################################################*
    * Internal bulkload utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Bulkload specified kay/payload pairs with a single thread.
@@ -1758,9 +1766,9 @@ class BwTree
   }
 
 #endif
-  /*####################################################################################
+  /*##########################################################################*
    * Internal verifiers
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Verify a given page size.
@@ -1790,9 +1798,9 @@ class BwTree
     return static_cast<uint32_t>(page_size);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Static assertions
-   *##################################################################################*/
+   *##########################################################################*/
 
   // target keys must be trivially copyable.
   static_assert(IsTriviallyCopyable<Key>());
@@ -1800,9 +1808,9 @@ class BwTree
   // target payloads must be trivially copyable.
   static_assert(IsTriviallyCopyable<Payload>());
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the page size for each node.
   const uint32_t page_size_{};

@@ -26,9 +26,9 @@
 
 namespace dbgroup::index::bw_tree
 {
-/*######################################################################################
+/*############################################################################*
  * Global constants
- *####################################################################################*/
+ *############################################################################*/
 
 /// the default time interval for garbage collection [ms].
 constexpr size_t kDefaultGCTime = 10;
@@ -41,16 +41,17 @@ constexpr size_t kDefaultGCThreadNum = 1;
  * @return the binary logarithm of a given value.
  */
 constexpr auto
-Log2(const size_t val)  //
+Log2(                  //
+    const size_t val)  //
     -> size_t
 {
   if (val == 0) return 0;
   return (val == 1) ? 0 : Log2(val >> 1UL) + 1;
 }
 
-/*######################################################################################
+/*############################################################################*
  * Tuning parameters for Bw-tree
- *####################################################################################*/
+ *############################################################################*/
 
 /// The default page size of each node.
 constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;

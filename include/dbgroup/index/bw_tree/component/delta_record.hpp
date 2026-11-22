@@ -52,9 +52,9 @@ template <class Key_t, class Comp_t>
 class DeltaRecord : public PageHeader<Key_t, Comp_t>
 {
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using Key = Key_t;
   using Comp = Comp_t;
@@ -68,9 +68,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   using Header::usage_;
 
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Public classes
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief A class to sort delta records.
@@ -81,16 +81,16 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     const DeltaRecord* ptr;
   };
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(Metadata);
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors for inserting/deleting records in leaf nodes
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct a new delta record for inserting/modifying a record.
@@ -131,9 +131,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors for performing SMOs
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct a new delta record for insert-entry/merging a node.
@@ -170,7 +170,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param removed_node a removed node.
    * @note The page of this record must have `GetDeltaSize(removed_node)` bytes.
    */
-  explicit DeltaRecord(const Node* removed_node)
+  explicit DeltaRecord(  //
+      const Node* removed_node)
       : Header{removed_node->GetLevel() + 1, kDelete}
   {
     // copy a lowest key (a sibling page ID is aligned for atomic updates)
@@ -210,22 +211,23 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   auto operator=(const DeltaRecord&) -> DeltaRecord& = delete;
   auto operator=(DeltaRecord&&) noexcept -> DeltaRecord& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   ~DeltaRecord() = default;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities for computing page sizes
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param key_len the length of a key.
    * @param pay_len the length of a payload (zero for delete-deltas).
    * @return the size of a delta record in the leaf level.
    */
-  [[nodiscard]] static constexpr auto
+  [[nodiscard]]
+  static constexpr auto
   GetDeltaSize(  //
       const size_t key_len,
       const size_t pay_len)  //
@@ -238,8 +240,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param node a target node.
    * @return the size of an index-entry/merge/index-delete delta record for a node.
    */
-  [[nodiscard]] static constexpr auto
-  GetDeltaSize(const Node* node)  //
+  [[nodiscard]]
+  static constexpr auto
+  GetDeltaSize(          //
+      const Node* node)  //
       -> size_t
   {
     return kHeaderLen + kWordAlign + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
@@ -248,7 +252,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @return the size of a remove-node delta record.
    */
-  [[nodiscard]] static constexpr auto
+  [[nodiscard]]
+  static constexpr auto
   GetDeltaSize()  //
       -> size_t
   {
@@ -260,7 +265,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return the maximum size of delta records in bytes.
    */
   template <class Payload>
-  [[nodiscard]] static constexpr auto
+  [[nodiscard]]
+  static constexpr auto
   GetMaxDeltaSize()  //
       -> size_t
   {
@@ -271,9 +277,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters/setters for a header
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param threshold the number of delta records for invoking consolidation.
@@ -281,7 +287,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @retval true if this delta chain should be consolidated.
    * @retval false otherwise.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   NeedConsolidation(  //
       const size_t threshold,
       const size_t max_usage) const  //
@@ -295,8 +302,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @retval true if threads should wait for other threads performing SMOs.
    * @retval false otherwise.
    */
-  [[nodiscard]] constexpr auto
-  NeedWaitSMOs(const size_t max_usage) const  //
+  [[nodiscard]]
+  constexpr auto
+  NeedWaitSMOs(                      //
+      const size_t max_usage) const  //
       -> bool
   {
     return delta_type_ != kNotDelta && (rec_num_ >= kMaxDeltaRecordNum || usage_ > max_usage);
@@ -306,7 +315,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @retval 1st: the data usage of this node.
    * @retval 2nd: the number of delta records in this node.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetNodeUsage() const  //
       -> std::pair<size_t, size_t>
   {
@@ -326,7 +336,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return a pointer to the next object.
    */
   template <class T = DeltaRecord*>
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetNext() const  //
       -> T
   {
@@ -339,7 +350,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param type a modification type to be updated.
    */
   void
-  SetDeltaType(const DeltaType type)
+  SetDeltaType(  //
+      const DeltaType type)
   {
     delta_type_ = type;
   }
@@ -360,14 +372,15 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     next_ = reinterpret_cast<uintptr_t>(next);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters/setters for records
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @return the length of a key in this record.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetKeyLength() const  //
       -> size_t
   {
@@ -378,7 +391,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return a key in this record.
    * @note For variable-length keys, the returned key refers to a thread-local buffer.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetKey() const  //
       -> Key
   {
@@ -390,7 +404,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return a payload in this record.
    */
   template <class T = void*>
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetPayload() const  //
       -> T
   {
@@ -406,7 +421,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return the length of the copied payload.
    */
   auto
-  CopyPayload(void* out) const  //
+  CopyPayload(          //
+      void* out) const  //
       -> size_t
   {
     const auto pay_len = meta_.GetPayloadLength();
@@ -417,7 +433,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @return metadata of an embedded record.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetRecordMeta() const  //
       -> Metadata
   {
@@ -427,7 +444,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @return the address of an embedded record.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetRecordAddr() const  //
       -> const void*
   {
@@ -437,7 +455,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @return a payload in this record.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetPayloadAtomically() const  //
       -> uintptr_t
   {
@@ -459,23 +478,26 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param left_pid the page ID of a mereged-left child node.
    */
   void
-  SetSiblingPID(const PageID left_pid)
+  SetSiblingPID(  //
+      const PageID left_pid)
   {
     auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr());
     payload->store(left_pid, std::memory_order_relaxed);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities for comparing keys
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param key a target key to be compared.
    * @retval true if the key of this record is the same as a given one.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
-  HasSameKey(const Key& key) const  //
+  [[nodiscard]]
+  auto
+  HasSameKey(                //
+      const Key& key) const  //
       -> bool
   {
     const auto& rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
@@ -488,7 +510,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @retval true if the key of this record is less than or equal to a given key.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   LowKeyIsLE(  //
       const Key& key,
       const bool closed) const  //
@@ -504,7 +527,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @retval true if the highest key is greater than a given key.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   HighKeyIsGE(  //
       const Key& key,
       const bool closed) const  //
@@ -517,9 +541,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities for consolidation
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Insert this delta record to a given container.
@@ -560,9 +584,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the level of leaf nodes.
   static constexpr size_t kLeafLevel = 0;
@@ -570,16 +594,18 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// the length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal getters/setters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param meta metadata of a corresponding record.
    * @return an address of a target key.
    */
-  [[nodiscard]] constexpr auto
-  GetKeyAddr(const Metadata meta) const  //
+  [[nodiscard]]
+  constexpr auto
+  GetKeyAddr(                     //
+      const Metadata meta) const  //
       -> void*
   {
     return ShiftAddr(this, meta.offset);
@@ -588,7 +614,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @return an address of the payload of an embedded record.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetPayloadAddr() const  //
       -> void*
   {
@@ -614,9 +641,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     StoreKey(ShiftAddr(this, offset), *high_key, key_len);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// metadata of an embedded record.
   Metadata meta_;

@@ -50,9 +50,9 @@ template <class Key, class Comp>
 class NodeHeader : public PageHeader<Key, Comp>
 {
  protected:
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using Header = PageHeader<Key, Comp>;
   using Header::level_;
@@ -61,16 +61,16 @@ class NodeHeader : public PageHeader<Key, Comp>
   using Header::usage_;
 
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Public constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(uint32_t);
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors and assignment operators
-   *##################################################################################*/
+   *##########################################################################*/
 
   NodeHeader(const NodeHeader&) = delete;
   NodeHeader(NodeHeader&&) = delete;
@@ -78,21 +78,22 @@ class NodeHeader : public PageHeader<Key, Comp>
   auto operator=(const NodeHeader&) -> NodeHeader& = delete;
   auto operator=(NodeHeader&&) -> NodeHeader& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   ~NodeHeader() = default;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters/setters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @retval true if this node is leftmost in its level.
    * @retval false otherwise.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   IsLeftmost() const  //
       -> bool
   {
@@ -102,7 +103,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @return the byte length to be added to a left sibling node by merging.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetNodeDiff() const  //
       -> size_t
   {
@@ -113,7 +115,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @return the length of a lowest key (zero for leftmost nodes).
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetLowKeyLen() const  //
       -> size_t
   {
@@ -127,7 +130,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    *
    * @return the lowest key.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetLowKey() const  //
       -> Key
   {
@@ -138,7 +142,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @return the length of a highest key (zero for rightmost nodes).
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetHighKeyLen() const  //
       -> size_t
   {
@@ -148,7 +153,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @return a highest key if exist.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetHighKey() const  //
       -> std::optional<Key>
   {
@@ -160,8 +166,10 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param pos the position of a target record.
    * @return a key in a target record.
    */
-  [[nodiscard]] auto
-  GetKey(const size_t pos) const  //
+  [[nodiscard]]
+  auto
+  GetKey(                      //
+      const size_t pos) const  //
       -> Key
   {
     return GetRecordKey(meta_arr_[pos]);
@@ -173,22 +181,25 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param pid the page ID of the sibling node.
    */
   void
-  SetNext(const PageID pid)
+  SetNext(  //
+      const PageID pid)
   {
     next_ = pid;
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities for comparing keys
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param key a target key to be compared.
    * @retval true if the lowest key is the same as a given one.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
-  HasSameKey(const Key& key) const  //
+  [[nodiscard]]
+  auto
+  HasSameKey(                //
+      const Key& key) const  //
       -> bool
   {
     if (leftmost_) return false;
@@ -204,7 +215,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @retval true if the highest key is greater than a given key.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   HighKeyIsGE(  //
       const Key& key,
       const bool closed) const  //
@@ -216,9 +228,9 @@ class NodeHeader : public PageHeader<Key, Comp>
     return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Get the position of a specified key by using binary search.
@@ -233,8 +245,10 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param key a target key.
    * @return the pair of record's existence and the searched position.
    */
-  [[nodiscard]] auto
-  SearchRecord(const Key& key) const  //
+  [[nodiscard]]
+  auto
+  SearchRecord(              //
+      const Key& key) const  //
       -> std::pair<DeltaRC, size_t>
   {
     // the leftmost record in the leftmost inner node does not have a key
@@ -256,9 +270,9 @@ class NodeHeader : public PageHeader<Key, Comp>
     return {kRecordNotFound, static_cast<size_t>(begin_pos)};
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities for consolidation
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Copy a highest key from a given node.
@@ -269,7 +283,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param node an original node that has a highest key.
    */
   void
-  CopyHighKeyFrom(const NodeHeader* node)
+  CopyHighKeyFrom(  //
+      const NodeHeader* node)
   {
     assert(offset_ == page_size_);
 
@@ -297,7 +312,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @note A highest key region must be reserved by `ReserveHighKey`.
    */
   void
-  CopyHighKeyFromLowKeyOf(const NodeHeader* r_node)
+  CopyHighKeyFromLowKeyOf(  //
+      const NodeHeader* r_node)
   {
     const auto meta = r_node->meta_arr_[0];
     hk_len_ = meta.key_len;
@@ -350,9 +366,9 @@ class NodeHeader : public PageHeader<Key, Comp>
 
 // disabled until updating to the latest page layout
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
-  /*####################################################################################
+  /*##########################################################################*
    * Public bulkload API
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Create a node with the maximum number of records for bulkloading.
@@ -508,9 +524,9 @@ class NodeHeader : public PageHeader<Key, Comp>
 #endif
 
  protected:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the maximum length of keys.
   static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
@@ -521,9 +537,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   /// the length of record metadata.
   static constexpr size_t kMetaLen = sizeof(Metadata);
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct an empty node.
@@ -544,16 +560,18 @@ class NodeHeader : public PageHeader<Key, Comp>
     static_assert(sizeof(NodeHeader) == kHeaderLen);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal getters/setters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param meta metadata of a corresponding record.
    * @return an address of a target key.
    */
-  [[nodiscard]] constexpr auto
-  GetKeyAddr(const Metadata meta) const  //
+  [[nodiscard]]
+  constexpr auto
+  GetKeyAddr(                     //
+      const Metadata meta) const  //
       -> void*
   {
     return ShiftAddr(this, meta.offset);
@@ -563,8 +581,10 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param meta metadata of a corresponding record.
    * @return an address of a target payload.
    */
-  [[nodiscard]] constexpr auto
-  GetPayloadAddr(const Metadata meta) const  //
+  [[nodiscard]]
+  constexpr auto
+  GetPayloadAddr(                 //
+      const Metadata meta) const  //
       -> void*
   {
     return ShiftAddr(this, meta.offset + meta.key_len);
@@ -573,7 +593,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @return an address of a highest key.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetHighKeyAddr() const  //
       -> void*
   {
@@ -585,8 +606,10 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @return a target key.
    * @note For variable-length keys, the returned key refers to a thread-local buffer.
    */
-  [[nodiscard]] auto
-  GetRecordKey(const Metadata meta) const  //
+  [[nodiscard]]
+  auto
+  GetRecordKey(                   //
+      const Metadata meta) const  //
       -> Key
   {
     return LoadKey<Key, kNodeRecKey>(GetKeyAddr(meta), meta.key_len);
@@ -598,8 +621,10 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @return a target payload.
    */
   template <class T>
-  [[nodiscard]] auto
-  GetPayload(const Metadata meta) const  //
+  [[nodiscard]]
+  auto
+  GetPayload(                     //
+      const Metadata meta) const  //
       -> T
   {
     T payload{};
@@ -649,9 +674,9 @@ class NodeHeader : public PageHeader<Key, Comp>
     usage_ += kMetaLen + rec_len;
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the page size of this node.
   uint32_t page_size_ : 17 {};
@@ -672,9 +697,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   Metadata meta_arr_[0];
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Copy a record into a given node.

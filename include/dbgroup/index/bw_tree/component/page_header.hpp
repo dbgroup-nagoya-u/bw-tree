@@ -41,9 +41,9 @@ template <class Key, class Comp>
 class PageHeader
 {
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors and assignment operators
-   *##################################################################################*/
+   *##########################################################################*/
 
   PageHeader(const PageHeader&) = delete;
   PageHeader(PageHeader&&) = delete;
@@ -51,21 +51,22 @@ class PageHeader
   auto operator=(const PageHeader&) -> PageHeader& = delete;
   auto operator=(PageHeader&&) -> PageHeader& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   ~PageHeader() = default;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @retval true if this is a leaf node or a delta record in the leaf level.
    * @retval false otherwise.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   IsLeaf() const  //
       -> bool
   {
@@ -75,7 +76,8 @@ class PageHeader
   /**
    * @return the level where this page is (zero for the leaf level).
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetLevel() const  //
       -> size_t
   {
@@ -85,7 +87,8 @@ class PageHeader
   /**
    * @return the modification type of this page (`kNotDelta` for base nodes).
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetDeltaType() const  //
       -> DeltaType
   {
@@ -96,7 +99,8 @@ class PageHeader
    * @return the byte usage of the logical node (without a header) including delta
    * records.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetUsage() const  //
       -> size_t
   {
@@ -106,7 +110,8 @@ class PageHeader
   /**
    * @return the number of records in a base node or delta records in a chain.
    */
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetRecordCount() const  //
       -> size_t
   {
@@ -121,7 +126,8 @@ class PageHeader
    * page ID of a right sibling node (base nodes).
    */
   template <class T = const PageHeader*>
-  [[nodiscard]] constexpr auto
+  [[nodiscard]]
+  constexpr auto
   GetNext() const  //
       -> T
   {
@@ -129,9 +135,9 @@ class PageHeader
   }
 
  protected:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct a new header.
@@ -150,9 +156,9 @@ class PageHeader
   {
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the type of delta records (`kNotDelta` for base nodes).
   uint8_t delta_type_{};

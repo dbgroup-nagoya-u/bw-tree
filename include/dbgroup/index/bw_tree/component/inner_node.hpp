@@ -40,9 +40,9 @@ namespace dbgroup::index::bw_tree::component
 template <class Key, class Comp>
 class InnerNode : public NodeHeader<Key, Comp>
 {
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
   using Base::GetRecordKey;
@@ -50,9 +50,9 @@ class InnerNode : public NodeHeader<Key, Comp>
   using Base::rec_num_;
 
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors and assignment operators
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct an empty inner node.
@@ -95,22 +95,24 @@ class InnerNode : public NodeHeader<Key, Comp>
   auto operator=(const InnerNode&) -> InnerNode& = delete;
   auto operator=(InnerNode&&) -> InnerNode& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   ~InnerNode() = default;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param pos the position of a target record.
    * @return the page ID of a child node in a target record.
    */
-  [[nodiscard]] auto
-  GetChild(const size_t pos) const  //
+  [[nodiscard]]
+  auto
+  GetChild(                    //
+      const size_t pos) const  //
       -> PageID
   {
     return this->template GetPayload<PageID>(meta_arr_[pos]);
@@ -119,16 +121,17 @@ class InnerNode : public NodeHeader<Key, Comp>
   /**
    * @return the page ID of the leftmost child node.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   GetLeftmostChild() const  //
       -> PageID
   {
     return GetChild(0);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Get the corresponding child node with a specified key.
@@ -140,7 +143,8 @@ class InnerNode : public NodeHeader<Key, Comp>
    * @param closed a flag for including the same key.
    * @return the page ID of searched child node.
    */
-  [[nodiscard]] auto
+  [[nodiscard]]
+  auto
   SearchChild(  //
       const Key& key,
       const bool closed) const  //
@@ -166,9 +170,9 @@ class InnerNode : public NodeHeader<Key, Comp>
   }
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// a flag for indicating leftmost nodes.
   static constexpr bool kLeftmost = true;

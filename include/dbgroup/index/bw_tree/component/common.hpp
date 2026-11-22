@@ -35,9 +35,9 @@
 
 namespace dbgroup::index::bw_tree::component
 {
-/*######################################################################################
+/*############################################################################*
  * Internal enum and classes
- *####################################################################################*/
+ *############################################################################*/
 
 /// Alias for representing logical page IDs.
 using PageID = uint64_t;
@@ -92,9 +92,9 @@ enum KeyBufID : size_t {
   kDeltaCompKey,
 };
 
-/*######################################################################################
+/*############################################################################*
  * Internal constants
- *####################################################################################*/
+ *############################################################################*/
 
 /// bits for word alignments.
 constexpr size_t kWordAlign = kWordSize - 1;
@@ -105,9 +105,9 @@ constexpr size_t kCacheAlign = kCacheLineSize - 1;
 /// the NULL value for uintptr_t
 constexpr uintptr_t kNullPtr = 0;
 
-/*######################################################################################
+/*############################################################################*
  * Internal utility classes
- *####################################################################################*/
+ *############################################################################*/
 
 /**
  * @brief A struct for representing GC delta pages.
@@ -120,9 +120,9 @@ struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarg
   static constexpr bool kReusePages = kReuse;
 };
 
-/*######################################################################################
+/*############################################################################*
  * Internal utility functions
- *####################################################################################*/
+ *############################################################################*/
 
 /**
  * @brief Shift a memory address by byte offsets.
@@ -207,7 +207,8 @@ StoreKey(  //
  */
 template <class Entry>
 constexpr auto
-ParseEntry(const Entry& entry)  //
+ParseEntry(              //
+    const Entry& entry)  //
     -> std::tuple<std::tuple_element_t<0, Entry>, std::tuple_element_t<1, Entry>, size_t, size_t>
 {
   using Key = std::tuple_element_t<0, Entry>;
@@ -237,7 +238,8 @@ ParseEntry(const Entry& entry)  //
  */
 template <class Entry>
 constexpr auto
-ParseKey(const Entry& entry)  //
+ParseKey(                //
+    const Entry& entry)  //
     -> std::pair<std::tuple_element_t<0, Entry>, size_t>
 {
   using Key = std::tuple_element_t<0, Entry>;

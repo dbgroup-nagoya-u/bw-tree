@@ -38,18 +38,18 @@ template <class DeltaRecord, class Node>
 class DeltaChain
 {
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using Key = typename DeltaRecord::Key;
   using Comp = typename DeltaRecord::Comp;
   using Record = typename DeltaRecord::Record;
   using Header = typename DeltaRecord::Header;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Traverse a delta-chain to search a child node with a given key.
@@ -377,16 +377,17 @@ class DeltaChain
   }
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param page a page that has reached the end of a delta chain.
    * @return the base node of a delta chain.
    */
   static constexpr auto
-  AsNode(const DeltaRecord* page)  //
+  AsNode(                       //
+      const DeltaRecord* page)  //
       -> const Node*
   {
     return static_cast<const Node*>(static_cast<const Header*>(page));

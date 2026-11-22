@@ -41,9 +41,9 @@ namespace dbgroup::index::bw_tree::component
 template <class Key, class Comp>
 class LeafNode : public NodeHeader<Key, Comp>
 {
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
   using Base::GetPayloadAddr;
@@ -52,15 +52,15 @@ class LeafNode : public NodeHeader<Key, Comp>
   using Base::rec_num_;
 
  public:
-  /*####################################################################################
+  /*##########################################################################*
    * Public type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public constructors and assignment operators
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Construct an empty leaf node.
@@ -84,15 +84,15 @@ class LeafNode : public NodeHeader<Key, Comp>
   auto operator=(const LeafNode&) -> LeafNode& = delete;
   auto operator=(LeafNode&&) -> LeafNode& = delete;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public destructors
-   *##################################################################################*/
+   *##########################################################################*/
 
   ~LeafNode() = default;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public getters
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Copy a payload in a target record into a given buffer.
@@ -120,17 +120,19 @@ class LeafNode : public NodeHeader<Key, Comp>
    * @retval 2nd: a payload in a target record.
    */
   template <class T>
-  [[nodiscard]] auto
-  GetRecord(const size_t pos) const  //
+  [[nodiscard]]
+  auto
+  GetRecord(                   //
+      const size_t pos) const  //
       -> std::pair<Key, T>
   {
     const auto meta = meta_arr_[pos];
     return {GetRecordKey(meta), this->template GetPayload<T>(meta)};
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Public utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @brief Get the end position of records for scanning and check it has been finished.
@@ -139,8 +141,10 @@ class LeafNode : public NodeHeader<Key, Comp>
    * @retval 1st: true if this node is end of scanning.
    * @retval 2nd: the end position for scanning.
    */
-  [[nodiscard]] auto
-  SearchEndPositionFor(const ScanKey& end_key) const  //
+  [[nodiscard]]
+  auto
+  SearchEndPositionFor(              //
+      const ScanKey& end_key) const  //
       -> std::pair<bool, size_t>
   {
     const auto is_end = IsRightmostOf(end_key);
@@ -157,24 +161,26 @@ class LeafNode : public NodeHeader<Key, Comp>
   }
 
  private:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
   /// the level of leaf nodes.
   static constexpr size_t kLeafLevel = 0;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal utilities
-   *##################################################################################*/
+   *##########################################################################*/
 
   /**
    * @param end_key a pair of a target key and its closed/open-interval flag.
    * @retval true if this node is a rightmost node for the given key.
    * @retval false otherwise.
    */
-  [[nodiscard]] auto
-  IsRightmostOf(const ScanKey& end_key) const  //
+  [[nodiscard]]
+  auto
+  IsRightmostOf(                     //
+      const ScanKey& end_key) const  //
       -> bool
   {
     if (this->GetHighKeyLen() == 0) return true;  // the rightmost node
