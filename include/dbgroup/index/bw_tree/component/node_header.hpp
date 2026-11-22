@@ -360,7 +360,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     node_size_ += is_leaf * meta_.key_len;
 
     // link the sibling nodes if exist
-    if (prev_node != nullptr) {
+    if (prev_node) {
       prev_node->LinkNext(this_pid, this, page_size);
     }
 
@@ -632,7 +632,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     dest->meta_array_[dest->rec_count_++] = Metadata{offset, meta.key_len, rec_len};
     dest->node_size_ += kMetaLen + rec_len;
 
-    if (r_node != nullptr && dest->node_size_ > (page_size - kHeaderLen) / 2) {
+    if (r_node && dest->node_size_ > (page_size - kHeaderLen) / 2) {
       // switch to the split-right node
       node = r_node;
       r_node = nullptr;

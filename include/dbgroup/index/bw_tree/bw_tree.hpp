@@ -354,7 +354,7 @@ class BwTree
       auto [head, existence] = GetHeadWithKeyCheck(key, stack);
       if (existence == DeltaRC::kRecordFound) {
         ReleaseRecPage(insert_d);
-        if (old != nullptr) {
+        if (old) {
           ReadPayload(key, stack, old);
         }
         return false;
@@ -679,7 +679,7 @@ class BwTree
       -> void*
   {
     auto* page = gc_.GetPageIfPossible(page_size_);
-    if (page == nullptr) {
+    if (!page) {
       page = ::operator new(page_size_, GetAlignValOnVirtualPages(page_size_));
     }
     return page;
@@ -709,7 +709,7 @@ class BwTree
       // reuse delta records only for fixed-length keys/payloads
       if (tls_delta_page_) return tls_delta_page_.release();
       auto* page = gc_.template GetPageIfPossible<DeltaPage>();
-      if (page != nullptr) return page;
+      if (page) return page;
     }
     return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
   }
@@ -757,7 +757,7 @@ class BwTree
 
       // check the next delta record or base node
       garbage = rec->GetNext();
-      if (garbage == nullptr) return;
+      if (!garbage) return;
     }
 
     // register a base node with GC
@@ -1043,7 +1043,7 @@ class BwTree
       const auto* head = mapping_table_.Load<Delta_t>(stack.back());
       switch (DC::SearchRecord(head, key, out_ptr)) {
         case DeltaRC::kRecordFound:
-          if (out != nullptr) {
+          if (out) {
             const auto* delta = reinterpret_cast<const Delta_t*>(out_ptr);
             out->len = static_cast<uint32_t>(delta->CopyPayload(out->data));
           }
@@ -1069,7 +1069,7 @@ class BwTree
           const auto* node = reinterpret_cast<const LeafNode_t*>(out_ptr);
           const auto [rc, pos] = node->SearchRecord(key);
           if (rc != DeltaRC::kRecordFound) return false;
-          if (out != nullptr) {
+          if (out) {
             out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
           }
           return true;
@@ -1493,7 +1493,7 @@ class BwTree
       // insert the delta record into a parent node
       while (true) {
         const auto* head = GetHead(key, kClosed, stack, r_pid);
-        if (head == nullptr) break;  // the tree structure has modified, so retry
+        if (!head) break;  // the tree structure has modified, so retry
 
         // try to insert the index-entry delta record
         entry_d->SetNext(head, rec_len);
@@ -1562,7 +1562,7 @@ class BwTree
     const auto del_key_len = removed_node->GetLowKeyLen();
     const auto& del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), del_key_len);
     auto* delete_d = TryDeleteIndexEntry(removed_node, del_key, del_key_len, stack);
-    if (delete_d == nullptr) {
+    if (!delete_d) {
       // check this tree should be shrinked
       if (!TryRemoveRoot(removed_node, rem_pid, stack)) {
         // merging has failed, but consolidation succeeds
@@ -1590,7 +1590,7 @@ class BwTree
 
       while (true) {  // continue until insertion succeeds
         const auto* sib_head = GetHead(del_key, kOpen, stack, rem_pid);
-        if (sib_head == nullptr) break;  // retry from searching the left sibling node
+        if (!sib_head) break;  // retry from searching the left sibling node
 
         // try to insert the merge-delta record
         merge_d->SetNext(sib_head, diff);
