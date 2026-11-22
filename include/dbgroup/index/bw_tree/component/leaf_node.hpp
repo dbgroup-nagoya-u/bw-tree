@@ -18,6 +18,7 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_LEAF_NODE_HPP_
 
 // C++ standard libraries
+#include <cassert>
 #include <cstddef>
 #include <cstring>
 #include <optional>
@@ -45,15 +46,10 @@ class LeafNode : public NodeHeader<Key, Comp>
    *##################################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
-  using Base::GetBottomOffset;
-  using Base::GetKeyAddr;
   using Base::GetPayloadAddr;
   using Base::GetRecordKey;
-  using Base::high_meta_;
-  using Base::meta_;
-  using Base::meta_array_;
-  using Base::node_size_;
-  using Base::rec_count_;
+  using Base::meta_arr_;
+  using Base::rec_num_;
 
  public:
   /*####################################################################################
@@ -70,10 +66,16 @@ class LeafNode : public NodeHeader<Key, Comp>
    * @brief Construct an empty leaf node.
    *
    * @param page_size the page size of this node.
+   * @param leftmost a flag for indicating leftmost nodes.
+   * @param level the level where this node is (must be zero).
    */
-  constexpr explicit LeafNode(const size_t page_size)
-      : Base{!kIsInner, page_size}
+  constexpr explicit LeafNode(  //
+      const size_t page_size,
+      const bool leftmost = true,
+      [[maybe_unused]] const size_t level = kLeafLevel)
+      : Base{page_size, kLeafLevel, leftmost}
   {
+    assert(level == kLeafLevel);
   }
 
   LeafNode(const LeafNode&) = delete;
@@ -105,7 +107,7 @@ class LeafNode : public NodeHeader<Key, Comp>
       void* out) const  //
       -> size_t
   {
-    const auto meta = meta_array_[pos];
+    const auto meta = meta_arr_[pos];
     const auto pay_len = meta.GetPayloadLength();
     memcpy(out, GetPayloadAddr(meta), pay_len);
     return pay_len;
@@ -122,7 +124,7 @@ class LeafNode : public NodeHeader<Key, Comp>
   GetRecord(const size_t pos) const  //
       -> std::pair<Key, T>
   {
-    const auto meta = meta_array_[pos];
+    const auto meta = meta_arr_[pos];
     return {GetRecordKey(meta), this->template GetPayload<T>(meta)};
   }
 
@@ -148,39 +150,10 @@ class LeafNode : public NodeHeader<Key, Comp>
       const auto [rc, pos] = this->SearchRecord(e_key);
       end_pos = (rc == kRecordFound && e_closed) ? pos + 1 : pos;
     } else {
-      end_pos = rec_count_;
+      end_pos = rec_num_;
     }
 
     return {is_end, end_pos};
-  }
-
-  /*####################################################################################
-   * Public utilities for consolidation
-   *##################################################################################*/
-
-  /**
-   * @brief Copy a lowest key for consolidation or set an initial used page size for
-   * splitting.
-   *
-   * @param node an original node that has a lowest key (this node for a split-right
-   * node).
-   * @return an initial offset.
-   */
-  auto
-  CopyLowKeyFrom(const LeafNode* node)  //
-      -> size_t
-  {
-    auto offset = GetBottomOffset();
-    const auto meta = (node == this) ? meta_array_[0] : node->meta_;
-
-    // copy the lowest key
-    const auto key_len = meta.key_len;
-    offset -= key_len;
-    memcpy(ShiftAddr(this, offset), node->GetKeyAddr(meta), key_len);
-    meta_ = Metadata{offset, key_len, key_len};
-    node_size_ += key_len;
-
-    return offset;
   }
 
  private:
@@ -188,8 +161,8 @@ class LeafNode : public NodeHeader<Key, Comp>
    * Internal constants
    *##################################################################################*/
 
-  /// a flag for indicating inner nodes.
-  static constexpr bool kIsInner = true;
+  /// the level of leaf nodes.
+  static constexpr size_t kLeafLevel = 0;
 
   /*####################################################################################
    * Internal utilities
@@ -204,12 +177,11 @@ class LeafNode : public NodeHeader<Key, Comp>
   IsRightmostOf(const ScanKey& end_key) const  //
       -> bool
   {
-    if (high_meta_.key_len == 0) return true;  // the rightmost node
-    if (!end_key) return false;                // perform full scan
+    if (this->GetHighKeyLen() == 0) return true;  // the rightmost node
+    if (!end_key) return false;                   // perform full scan
 
-    const auto& high_k = GetRecordKey(high_meta_);
     const auto& [end_k, dummy, closed] = *end_key;
-    return Comp{}(end_k, high_k) || (!closed && !Comp{}(high_k, end_k));
+    return this->HighKeyIsGE(end_k, !closed);
   }
 };
 

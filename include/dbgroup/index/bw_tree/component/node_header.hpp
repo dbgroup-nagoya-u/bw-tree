@@ -19,17 +19,14 @@
 
 // C++ standard libraries
 #include <bit>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
-#include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
-
-// our libraries
-#include <dbgroup/memory/utility.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -41,8 +38,10 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A common base class of leaf/inner nodes in Bw-tree.
  *
- * NOTE: nodes fill their pages from bottom to top (i.e., records are stored in the
- * reverse order from the end of a page).
+ * Nodes use a slotted-page layout: record metadata grows from the top of a page, and
+ * records grow from the bottom of a page. A highest key is stored at the end of a
+ * page, and the first record (`meta_arr_[0]`) has a lowest key unless this node is
+ * leftmost in its level.
  *
  * @tparam Key a target key class.
  * @tparam Comp a comparator class for keys.
@@ -56,27 +55,18 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##################################################################################*/
 
   using Header = PageHeader<Key, Comp>;
-  using Header::GetKeyAddr;
-  using Header::GetPayload;
-  using Header::GetPayloadAddr;
-  using Header::high_meta_;
-  using Header::is_inner_;
-  using Header::kMetaLen;
-  using Header::kPtrLen;
-  using Header::meta_;
+  using Header::level_;
   using Header::next_;
-  using Header::node_size_;
-  using Header::rec_count_;
-  using typename Header::KeyWOPtr;
+  using Header::rec_num_;
+  using Header::usage_;
 
  public:
   /*####################################################################################
-   * Public type aliases
+   * Public constants
    *##################################################################################*/
 
-  template <class Entry>
-  using BulkIter = typename std::vector<Entry>::const_iterator;
-  using NodeEntry = std::tuple<Key, PageID, size_t>;
+  /// Header length in bytes.
+  static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(uint32_t);
 
   /*####################################################################################
    * Public constructors and assignment operators
@@ -99,24 +89,35 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##################################################################################*/
 
   /**
-   * @return the byte length to be modified by SMOs.
+   * @retval true if this node is leftmost in its level.
+   * @retval false otherwise.
+   */
+  [[nodiscard]] constexpr auto
+  IsLeftmost() const  //
+      -> bool
+  {
+    return leftmost_;
+  }
+
+  /**
+   * @return the byte length to be added to a left sibling node by merging.
    */
   [[nodiscard]] constexpr auto
   GetNodeDiff() const  //
       -> size_t
   {
-    const auto is_leaf = static_cast<size_t>(!static_cast<bool>(is_inner_));
-    return node_size_ - kHeaderLen - meta_.key_len * (1 + is_leaf);
+    // the highest key of a left sibling node is replaced with that of this node
+    return usage_ - GetLowKeyLen();
   }
 
   /**
-   * @return The length of a lowest key.
+   * @return the length of a lowest key (zero for leftmost nodes).
    */
   [[nodiscard]] constexpr auto
   GetLowKeyLen() const  //
       -> size_t
   {
-    return meta_.key_len;
+    return leftmost_ ? 0 : meta_arr_[0].key_len;
   }
 
   /**
@@ -130,18 +131,29 @@ class NodeHeader : public PageHeader<Key, Comp>
   GetLowKey() const  //
       -> Key
   {
-    Key key;
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-          tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
-                  ::dbgroup::memory::Release<KeyWOPtr>};
+    const auto meta = meta_arr_[0];
+    return LoadKey<Key, kNodeLowKey>(GetKeyAddr(meta), meta.key_len);
+  }
 
-      key = tls_key.get();
-      memcpy(key, GetKeyAddr(meta_), meta_.key_len);
-    } else {
-      memcpy(std::bit_cast<void*>(&key), GetKeyAddr(meta_), sizeof(Key));
-    }
-    return key;
+  /**
+   * @return the length of a highest key (zero for rightmost nodes).
+   */
+  [[nodiscard]] constexpr auto
+  GetHighKeyLen() const  //
+      -> size_t
+  {
+    return hk_len_;
+  }
+
+  /**
+   * @return a highest key if exist.
+   */
+  [[nodiscard]] auto
+  GetHighKey() const  //
+      -> std::optional<Key>
+  {
+    if (hk_len_ == 0) return std::nullopt;
+    return LoadKey<Key, kNodeHighKey>(GetHighKeyAddr(), hk_len_);
   }
 
   /**
@@ -152,18 +164,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   GetKey(const size_t pos) const  //
       -> Key
   {
-    return GetRecordKey(meta_array_[pos]);
-  }
-
-  /**
-   * @brief Set the size of this node for scanning.
-   *
-   * @param page_size the page size of this node.
-   */
-  void
-  SetNodeSizeForScan(const size_t page_size)
-  {
-    node_size_ = 2 * page_size;
+    return GetRecordKey(meta_arr_[pos]);
   }
 
   /**
@@ -175,6 +176,44 @@ class NodeHeader : public PageHeader<Key, Comp>
   SetNext(const PageID pid)
   {
     next_ = pid;
+  }
+
+  /*####################################################################################
+   * Public utilities for comparing keys
+   *##################################################################################*/
+
+  /**
+   * @param key a target key to be compared.
+   * @retval true if the lowest key is the same as a given one.
+   * @retval false otherwise.
+   */
+  [[nodiscard]] auto
+  HasSameKey(const Key& key) const  //
+      -> bool
+  {
+    if (leftmost_) return false;
+
+    const auto meta = meta_arr_[0];
+    const auto& low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
+    return !Comp{}(key, low_key) && !Comp{}(low_key, key);
+  }
+
+  /**
+   * @param key a target key to be compared.
+   * @param closed a flag for including the same key.
+   * @retval true if the highest key is greater than a given key.
+   * @retval false otherwise.
+   */
+  [[nodiscard]] auto
+  HighKeyIsGE(  //
+      const Key& key,
+      const bool closed) const  //
+      -> bool
+  {
+    if (hk_len_ == 0) return true;
+
+    const auto& high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
+    return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
   }
 
   /*####################################################################################
@@ -199,11 +238,11 @@ class NodeHeader : public PageHeader<Key, Comp>
       -> std::pair<DeltaRC, size_t>
   {
     // the leftmost record in the leftmost inner node does not have a key
-    auto begin_pos = static_cast<int64_t>(is_inner_ & static_cast<size_t>(meta_.key_len == 0));
-    auto end_pos = static_cast<int64_t>(rec_count_) - 1;
+    auto begin_pos = static_cast<int64_t>(level_ > 0 && leftmost_);
+    auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto& index_key = GetRecordKey(meta_array_[pos]);
+      const auto& index_key = GetRecordKey(meta_arr_[pos]);
 
       if (Comp{}(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
@@ -222,28 +261,48 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##################################################################################*/
 
   /**
-   * @brief Copy a highest key from a given consolidated node.
+   * @brief Copy a highest key from a given node.
+   *
+   * This function must be called before copying records because a highest key is
+   * stored at the end of a page.
    *
    * @param node an original node that has a highest key.
-   * @param offset an offset to the bottom of free space.
-   * @param is_split_left a flag for indicating this node is a split-left one.
    */
   void
-  CopyHighKeyFrom(  //
-      const NodeHeader* node,
-      size_t offset,
-      const bool is_split_left = false)
+  CopyHighKeyFrom(const NodeHeader* node)
   {
-    // prepare a node that has the highest key, and copy the next logical ID
-    const auto meta = (is_split_left) ? node->meta_array_[0] : node->high_meta_;
-    next_ = node->next_;
+    assert(offset_ == page_size_);
 
-    // copy the highest key
-    const auto key_len = meta.key_len;
-    offset -= key_len;
-    memcpy(ShiftAddr(this, offset), node->GetKeyAddr(meta), key_len);
-    high_meta_ = Metadata{offset, key_len, key_len};
-    node_size_ += key_len;
+    next_ = node->next_;
+    SetHighKey(node->GetHighKeyAddr(), node->hk_len_);
+  }
+
+  /**
+   * @brief Reserve the space for a highest key that is determined after copying
+   * records (i.e., a split-left node).
+   *
+   */
+  void
+  ReserveHighKey()
+  {
+    assert(offset_ == page_size_);
+
+    offset_ = page_size_ - kMaxKeyLen;
+  }
+
+  /**
+   * @brief Set the lowest key of a given node as a highest key in this node.
+   *
+   * @param r_node a split-right node.
+   * @note A highest key region must be reserved by `ReserveHighKey`.
+   */
+  void
+  CopyHighKeyFromLowKeyOf(const NodeHeader* r_node)
+  {
+    const auto meta = r_node->meta_arr_[0];
+    hk_len_ = meta.key_len;
+    memcpy(GetHighKeyAddr(), r_node->GetKeyAddr(meta), meta.key_len);
+    usage_ += meta.key_len;
   }
 
   /**
@@ -253,54 +312,44 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @param node a target base node.
    * @param orig_node an original base node.
    * @param pos the position of a target record.
-   * @param offset an offset to the bottom of free space.
    * @param r_node a split-right node for switching.
-   * @param page_size the page size of nodes.
-   * @return an offset to the copied record.
    */
   template <class NodeT>
-  static auto
+  static void
   CopyRecordFrom(  //
       NodeT*& node,
       const NodeHeader* orig_node,
       const size_t pos,
-      const size_t offset,
-      NodeT*& r_node,
-      const size_t page_size)  //
-      -> size_t
+      NodeT*& r_node)
   {
-    const auto meta = orig_node->meta_array_[pos];
-    return CopyRecord(node, orig_node->GetKeyAddr(meta), meta, offset, r_node, page_size);
+    const auto meta = orig_node->meta_arr_[pos];
+    CopyRecord(node, orig_node->GetKeyAddr(meta), meta, r_node);
   }
 
   /**
    * @brief Copy a record from a delta record.
    *
    * @tparam NodeT a class of nodes.
+   * @tparam DeltaT a class of delta records.
    * @param node a target base node.
    * @param rec an original delta record.
-   * @param offset an offset to the bottom of free space.
    * @param r_node a split-right node for switching.
-   * @param page_size the page size of nodes.
-   * @return an offset to the copied record.
    */
-  template <class NodeT>
-  static auto
+  template <class NodeT, class DeltaT>
+  static void
   CopyRecordFrom(  //
       NodeT*& node,
-      const Header* rec,
-      const size_t offset,
-      NodeT*& r_node,
-      const size_t page_size)  //
-      -> size_t
+      const DeltaT* rec,
+      NodeT*& r_node)
   {
-    if (rec->delta_type_ == kDelete) return offset;
+    if (rec->GetDeltaType() == kDelete) return;
 
     // the target record is insert/modify delta
-    const auto meta = rec->meta_;
-    return CopyRecord(node, rec->GetKeyAddr(meta), meta, offset, r_node, page_size);
+    CopyRecord(node, rec->GetRecordAddr(), rec->GetRecordMeta(), r_node);
   }
 
+// disabled until updating to the latest page layout
+#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /*####################################################################################
    * Public bulkload API
    *##################################################################################*/
@@ -432,216 +481,6 @@ class NodeHeader : public PageHeader<Key, Comp>
     }
   }
 
- protected:
-  /*####################################################################################
-   * Internal constants
-   *##################################################################################*/
-
-  /// Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(Header);
-
-  /*####################################################################################
-   * Internal constructors
-   *##################################################################################*/
-
-  /**
-   * @brief Construct an empty node.
-   *
-   * @param is_inner a flag for indicating inner nodes.
-   * @param page_size the page size of this node.
-   */
-  constexpr NodeHeader(  //
-      const bool is_inner,
-      const size_t page_size)
-      : Header{is_inner, kNotDelta, kHeaderLen, Metadata{page_size, 0, 0},
-               Metadata{page_size, 0, 0}}
-  {
-    static_assert(sizeof(NodeHeader) == kHeaderLen);
-  }
-
-  /*####################################################################################
-   * Internal getters/setters
-   *##################################################################################*/
-
-  /**
-   * @return the offset to the bottom of used space in a record region.
-   */
-  [[nodiscard]] constexpr auto
-  GetBottomOffset() const  //
-      -> size_t
-  {
-    // an empty node has a highest key metadata that indicates the end of a page
-    return (rec_count_ > 0) ? meta_array_[rec_count_ - 1].offset : high_meta_.offset;
-  }
-
-  /**
-   * @param meta metadata of a corresponding record.
-   * @return a target key.
-   * @note For variable-length keys, the returned key refers to a thread-local buffer.
-   */
-  [[nodiscard]] auto
-  GetRecordKey(const Metadata meta) const  //
-      -> Key
-  {
-    Key key;
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-          tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
-                  ::dbgroup::memory::Release<KeyWOPtr>};
-
-      key = tls_key.get();
-      memcpy(key, GetKeyAddr(meta), meta.key_len);
-    } else {
-      memcpy(std::bit_cast<void*>(&key), GetKeyAddr(meta), sizeof(Key));
-    }
-    return key;
-  }
-
-  /**
-   * @brief Set a target key directly.
-   *
-   * @tparam T a class of keys.
-   * @param offset an offset to the bottom of free space.
-   * @param key a target key to be set.
-   * @param key_len the length of a target key.
-   * @return an offset to the set key.
-   */
-  template <class T>
-  auto
-  SetKey(  //
-      size_t offset,
-      const T& key,
-      const size_t key_len)  //
-      -> size_t
-  {
-    offset -= key_len;
-    if constexpr (IsVarLenData<T>()) {
-      memcpy(ShiftAddr(this, offset), key, key_len);
-    } else {
-      memcpy(ShiftAddr(this, offset), &key, key_len);
-    }
-    return offset;
-  }
-
-  /**
-   * @brief Set a target payload directly.
-   *
-   * @tparam T a class of payloads.
-   * @param offset an offset to the bottom of free space.
-   * @param payload a target payload to be set.
-   * @return an offset to the set payload.
-   */
-  template <class T>
-  auto
-  SetPayload(  //
-      size_t offset,
-      const T& payload)  //
-      -> size_t
-  {
-    offset -= sizeof(T);
-    memcpy(ShiftAddr(this, offset), &payload, sizeof(T));
-    return offset;
-  }
-
-  /*####################################################################################
-   * Internal utilities for accessing other pages
-   *##################################################################################*/
-
-  /**
-   * @param page a target page.
-   * @return metadata of a lowest key (base nodes) or a record (delta records).
-   */
-  [[nodiscard]] static constexpr auto
-  GetMetaOf(const Header* page)  //
-      -> Metadata
-  {
-    return page->meta_;
-  }
-
-  /**
-   * @param page a target page.
-   * @param meta metadata of a corresponding record.
-   * @return an address of a target key in a given page.
-   */
-  [[nodiscard]] static constexpr auto
-  GetKeyAddrOf(  //
-      const Header* page,
-      const Metadata meta)  //
-      -> void*
-  {
-    return page->GetKeyAddr(meta);
-  }
-
-  /**
-   * @tparam T a class of a target payload.
-   * @param page a target page.
-   * @param meta metadata of a corresponding record.
-   * @return a target payload in a given page.
-   */
-  template <class T>
-  [[nodiscard]] static auto
-  GetPayloadOf(  //
-      const Header* page,
-      const Metadata meta)  //
-      -> T
-  {
-    return page->template GetPayload<T>(meta);
-  }
-
-  /*####################################################################################
-   * Internal member variables
-   *##################################################################################*/
-
-  /// an actual data block (it starts with record metadata).
-  Metadata meta_array_[0];
-
- private:
-  /*####################################################################################
-   * Internal utilities
-   *##################################################################################*/
-
-  /**
-   * @brief Copy a record into a given node.
-   *
-   * @tparam NodeT a class of nodes.
-   * @param node a target base node.
-   * @param src the address of a source record.
-   * @param meta metadata of a source record.
-   * @param offset an offset to the bottom of free space.
-   * @param r_node a split-right node for switching.
-   * @param page_size the page size of nodes.
-   * @return an offset to the copied record.
-   */
-  template <class NodeT>
-  static auto
-  CopyRecord(  //
-      NodeT*& node,
-      const void* src,
-      const Metadata meta,
-      size_t offset,
-      NodeT*& r_node,
-      const size_t page_size)  //
-      -> size_t
-  {
-    const auto rec_len = meta.rec_len;
-
-    // copy a record from the given node
-    NodeHeader* dest = node;
-    offset -= rec_len;
-    memcpy(ShiftAddr(dest, offset), src, rec_len);
-    dest->meta_array_[dest->rec_count_++] = Metadata{offset, meta.key_len, rec_len};
-    dest->node_size_ += kMetaLen + rec_len;
-
-    if (r_node && dest->node_size_ > (page_size - kHeaderLen) / 2) {
-      // switch to the split-right node
-      node = r_node;
-      r_node = nullptr;
-      offset = page_size;
-    }
-
-    return offset;
-  }
-
   /**
    * @brief Link this node and a right sibling node.
    *
@@ -665,6 +504,209 @@ class NodeHeader : public PageHeader<Key, Comp>
     memcpy(ShiftAddr(this, offset), right_node->GetKeyAddr(low_meta), key_len);
     high_meta_ = Metadata{offset, key_len, key_len};
     node_size_ += key_len;
+  }
+#endif
+
+ protected:
+  /*####################################################################################
+   * Internal constants
+   *##################################################################################*/
+
+  /// the maximum length of keys.
+  static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
+
+  /// the length of child pointers.
+  static constexpr size_t kPtrLen = sizeof(PageID);
+
+  /// the length of record metadata.
+  static constexpr size_t kMetaLen = sizeof(Metadata);
+
+  /*####################################################################################
+   * Internal constructors
+   *##################################################################################*/
+
+  /**
+   * @brief Construct an empty node.
+   *
+   * @param page_size the page size of this node.
+   * @param level the level where this node is.
+   * @param leftmost a flag for indicating leftmost nodes.
+   */
+  constexpr NodeHeader(  //
+      const size_t page_size,
+      const size_t level,
+      const bool leftmost)
+      : Header{level, kNotDelta}
+      , page_size_{static_cast<uint32_t>(page_size)}
+      , offset_{static_cast<uint32_t>(page_size)}
+      , leftmost_{static_cast<uint32_t>(leftmost)}
+  {
+    static_assert(sizeof(NodeHeader) == kHeaderLen);
+  }
+
+  /*####################################################################################
+   * Internal getters/setters
+   *##################################################################################*/
+
+  /**
+   * @param meta metadata of a corresponding record.
+   * @return an address of a target key.
+   */
+  [[nodiscard]] constexpr auto
+  GetKeyAddr(const Metadata meta) const  //
+      -> void*
+  {
+    return ShiftAddr(this, meta.offset);
+  }
+
+  /**
+   * @param meta metadata of a corresponding record.
+   * @return an address of a target payload.
+   */
+  [[nodiscard]] constexpr auto
+  GetPayloadAddr(const Metadata meta) const  //
+      -> void*
+  {
+    return ShiftAddr(this, meta.offset + meta.key_len);
+  }
+
+  /**
+   * @return an address of a highest key.
+   */
+  [[nodiscard]] constexpr auto
+  GetHighKeyAddr() const  //
+      -> void*
+  {
+    return ShiftAddr(this, page_size_ - hk_len_);
+  }
+
+  /**
+   * @param meta metadata of a corresponding record.
+   * @return a target key.
+   * @note For variable-length keys, the returned key refers to a thread-local buffer.
+   */
+  [[nodiscard]] auto
+  GetRecordKey(const Metadata meta) const  //
+      -> Key
+  {
+    return LoadKey<Key, kNodeRecKey>(GetKeyAddr(meta), meta.key_len);
+  }
+
+  /**
+   * @tparam T a class of a target payload.
+   * @param meta metadata of a corresponding record.
+   * @return a target payload.
+   */
+  template <class T>
+  [[nodiscard]] auto
+  GetPayload(const Metadata meta) const  //
+      -> T
+  {
+    T payload{};
+    memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(meta), sizeof(T));
+    return payload;
+  }
+
+  /**
+   * @brief Set a highest key at the end of this page.
+   *
+   * @param key_addr the address of a highest key.
+   * @param key_len the length of a highest key.
+   */
+  void
+  SetHighKey(  //
+      const void* key_addr,
+      const size_t key_len)
+  {
+    hk_len_ = key_len;
+    offset_ = page_size_ - key_len;
+    memcpy(GetHighKeyAddr(), key_addr, key_len);
+    usage_ += key_len;
+  }
+
+  /**
+   * @brief Add a record into the bottom of a record block.
+   *
+   * @tparam T a class of payloads.
+   * @param key a target key (ignored if `key_len` is zero).
+   * @param key_len the length of a target key.
+   * @param payload a target payload.
+   */
+  template <class T>
+  void
+  AddRecord(  //
+      const Key& key,
+      const size_t key_len,
+      const T& payload)
+  {
+    const auto rec_len = key_len + sizeof(T);
+    offset_ -= rec_len;
+    if (key_len > 0) {
+      StoreKey(ShiftAddr(this, offset_), key, key_len);
+    }
+    memcpy(ShiftAddr(this, offset_ + key_len), std::bit_cast<const void*>(&payload), sizeof(T));
+    meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
+    usage_ += kMetaLen + rec_len;
+  }
+
+  /*####################################################################################
+   * Internal member variables
+   *##################################################################################*/
+
+  /// the page size of this node.
+  uint32_t page_size_ : 17 {};
+
+  /// the length of a highest key (stored at the end of a page).
+  uint32_t hk_len_ : 15 {};
+
+  /// the bottom offset of a record block.
+  uint32_t offset_ : 17 {};
+
+  /// a flag for indicating the leftmost node in its level.
+  uint32_t leftmost_ : 1 {};
+
+  /// a reserved region.
+  uint32_t : 14;
+
+  /// an actual data block (it starts with record metadata).
+  Metadata meta_arr_[0];
+
+ private:
+  /*####################################################################################
+   * Internal utilities
+   *##################################################################################*/
+
+  /**
+   * @brief Copy a record into a given node.
+   *
+   * @tparam NodeT a class of nodes.
+   * @param node a target base node.
+   * @param src the address of a source record.
+   * @param meta metadata of a source record.
+   * @param r_node a split-right node for switching.
+   */
+  template <class NodeT>
+  static void
+  CopyRecord(  //
+      NodeT*& node,
+      const void* src,
+      const Metadata meta,
+      NodeT*& r_node)
+  {
+    const auto rec_len = meta.rec_len;
+
+    // copy a record into the bottom of a record block
+    NodeHeader* dest = node;
+    dest->offset_ -= rec_len;
+    memcpy(ShiftAddr(dest, dest->offset_), src, rec_len);
+    dest->meta_arr_[dest->rec_num_++] = Metadata{dest->offset_, meta.key_len, rec_len};
+    dest->usage_ += kMetaLen + rec_len;
+
+    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderLen) / 2) {
+      // switch to the split-right node
+      node = r_node;
+      r_node = nullptr;
+    }
   }
 };
 

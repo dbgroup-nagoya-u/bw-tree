@@ -25,10 +25,14 @@
 #include <gtest/gtest.h>
 
 // our libraries
+#include <dbgroup/constants.hpp>
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
+#include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/delta_record.hpp"
+#include "dbgroup/index/bw_tree/component/leaf_node.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
@@ -62,6 +66,7 @@ class DeltaRecordFixture : public testing::Test
 
   // define type aliases for simplicity
   using Delta_t = typename Target::Delta;
+  using LeafNode_t = LeafNode<Key, KeyComp>;
   using Record = typename Delta_t::Record;
   using KeyWOPtr = std::remove_pointer_t<Key>;
 
@@ -143,7 +148,15 @@ class DeltaRecordFixture : public testing::Test
       const PageID dummy_pid)  //
       -> DeltaPtr
   {
-    auto* raw_p = new (GetPage()) Delta_t{type, dummy_d.get(), dummy_pid};
+    // prepare a non-leftmost node whose lowest key is the key of a given delta
+    constexpr bool kLeftmost = true;
+    auto* page = ::operator new(kDefaultPageSize, GetAlignValOnVirtualPages(kDefaultPageSize));
+    auto* node = new (page) LeafNode_t{kDefaultPageSize, !kLeftmost};
+    LeafNode_t* r_node = nullptr;
+    LeafNode_t::CopyRecordFrom(node, dummy_d.get(), r_node);
+
+    auto* raw_p = new (GetPage()) Delta_t{type, node, dummy_pid};
+    ::operator delete(page, GetAlignValOnVirtualPages(kDefaultPageSize));
     return DeltaPtr{raw_p};
   }
 
@@ -229,7 +242,8 @@ class DeltaRecordFixture : public testing::Test
   void
   VerifyRemoveNodeConstructor()
   {
-    DeltaPtr delta{new (GetPage()) Delta_t{true}};
+    constexpr size_t kLeafLevel = 0;
+    DeltaPtr delta{new (GetPage()) Delta_t{kRemoveNode, kLeafLevel}};
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kRemoveNode, delta->GetDeltaType());

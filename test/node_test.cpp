@@ -120,7 +120,9 @@ class NodeFixture : public testing::Test
   void
   VerifyEmptyInnerConstructor()
   {
-    auto* node = new (GetPage()) InnerNode_t{kPageSize};
+    constexpr bool kLeftmost = true;
+    constexpr size_t kLevel = 1;
+    auto* node = new (GetPage()) InnerNode_t{kPageSize, kLeftmost, kLevel};
 
     EXPECT_FALSE(node->IsLeaf());
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());

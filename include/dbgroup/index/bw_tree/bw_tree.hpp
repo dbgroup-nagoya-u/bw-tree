@@ -84,7 +84,7 @@ class BwTree
   friend RecordIterator_t;  // call sibling scan from iterators
 #endif
   using MappingTable = ::dbgroup::memory::MappingTable;
-  using DC = component::DeltaChain<Delta_t>;
+  using DC = component::DeltaChain<Delta_t, NodeHeader_t>;
   using NodeGC_t = ::dbgroup::memory::EpochBasedGC<DeltaPage>;
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
@@ -307,7 +307,7 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, write_d)) break;
     }
 
-    if (write_d->NeedConsolidation(delta_threshold_, page_size_)) {
+    if (write_d->NeedConsolidation(delta_threshold_, max_usage_)) {
       TrySMOs(write_d, stack);
     }
 
@@ -347,8 +347,8 @@ class BwTree
 
     // insert a delta record
     const auto rec_len = key_len + pay_len + kMetaLen;
-    auto* insert_d =
-        new (GetRecPage()) Delta_t{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
+    auto* insert_d = new (GetRecPage(Delta_t::GetDeltaSize(key_len, pay_len)))
+        Delta_t{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
     while (true) {
       // check target record's existence and get a head pointer
       auto [head, existence] = GetHeadWithKeyCheck(key, stack);
@@ -363,7 +363,7 @@ class BwTree
       // try to insert the delta record
       insert_d->SetNext(head, rec_len);
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
-        if (insert_d->NeedConsolidation(delta_threshold_, page_size_)) {
+        if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs(insert_d, stack);
         }
         return true;
@@ -415,7 +415,7 @@ class BwTree
       // try to insert the delta record
       modify_d->SetNext(head, 0);
       if (mapping_table_.CAS(stack.back(), head, modify_d)) {
-        if (modify_d->NeedConsolidation(delta_threshold_, page_size_)) {
+        if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs(modify_d, stack);
         }
         break;
@@ -463,7 +463,7 @@ class BwTree
       // try to insert the delta record
       delete_d->SetNext(head, -rec_len);
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
-        if (delete_d->NeedConsolidation(delta_threshold_, page_size_)) {
+        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs(delete_d, stack);
         }
         break;
@@ -620,7 +620,7 @@ class BwTree
   static constexpr size_t kMetaLen = sizeof(component::Metadata);
 
   /// Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(Header_t);
+  static constexpr size_t kHeaderLen = NodeHeader_t::kHeaderLen;
 
   /// the maximum size of delta records.
   static constexpr size_t kDeltaRecSize = Delta_t::template GetMaxDeltaSize<Payload>();
@@ -699,19 +699,26 @@ class BwTree
   /**
    * @brief Allocate or reuse a memory region for a delta record.
    *
+   * @param size the size of a delta record.
    * @returns the reserved memory page.
+   * @note For fixed-length keys/payloads, this function always reserves the maximum
+   * size of delta records to reuse them.
    */
   [[nodiscard]] auto
-  GetRecPage()  //
+  GetRecPage(                              //
+      [[maybe_unused]] const size_t size)  //
       -> void*
   {
     if constexpr (DeltaPage::kReusePages) {
       // reuse delta records only for fixed-length keys/payloads
+      assert(size <= kDeltaRecSize);
       if (tls_delta_page_) return tls_delta_page_.release();
       auto* page = gc_.template GetPageIfPossible<DeltaPage>();
       if (page) return page;
+      return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
+    } else {
+      return ::dbgroup::memory::Allocate<DeltaPage>(size);
     }
-    return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
   }
 
   /**
@@ -965,7 +972,7 @@ class BwTree
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto* head = mapping_table_.Load<Delta_t>(pid);
-        if (!head->NeedWaitSMOs(page_size_)) return head;
+        if (!head->NeedWaitSMOs(max_usage_)) return head;
         if (i >= kRetryNum) break;
         CPP_UTILITY_SPINLOCK_HINT
       }
@@ -1331,18 +1338,16 @@ class BwTree
   /**
    * @brief Consolidate a given node.
    *
-   * @param[in] head the head pointer of a target node.
+   * @param[in] head the head pointer of a terget node.
    * @param[out] new_node a consolidated node (or a split-left node).
    * @param[out] r_node a split-right node if splitting is needed.
-   * @param[in] is_scan a flag to prevent a split-operation.
    * @return the status of a consolidation result.
    */
   auto
   TryConsolidate(  //
       const Delta_t* head,
       NodeHeader_t*& new_node,
-      NodeHeader_t*& r_node,
-      const bool is_scan = false)  //
+      NodeHeader_t*& r_node)  //
       -> SMOsRC
   {
     thread_local std::vector<const Header_t*> nodes{};
@@ -1354,18 +1359,18 @@ class BwTree
     const auto rec_num = DC::Sort(head, records, nodes);
 
     // check whether splitting is needed
-    const auto node_size = head->GetNodeSize();
-    const auto do_split = !is_scan && node_size > page_size_;
+    const auto usage = head->GetUsage();
+    const auto do_split = usage > max_usage_;
 
     // consolidate a target node
     if (head->IsLeaf()) {
-      Consolidate<LeafNode_t>(new_node, r_node, nodes, records, rec_num, do_split, is_scan);
+      Consolidate<LeafNode_t>(new_node, r_node, nodes, records, rec_num, do_split);
     } else {
-      Consolidate<InnerNode_t>(new_node, r_node, nodes, records, rec_num, do_split, is_scan);
+      Consolidate<InnerNode_t>(new_node, r_node, nodes, records, rec_num, do_split);
     }
 
     if (do_split) return kTrySplit;
-    if (node_size <= min_node_size_) return kTryMerge;
+    if (usage <= min_node_size_) return kTryMerge;
     return kConsolidate;
   }
 
@@ -1379,7 +1384,6 @@ class BwTree
    * @param[in] arr insert/modify/delete-delta records.
    * @param[in] new_rec_num The number of delta records.
    * @param[in] do_split a flag for splitting a node.
-   * @param[in] is_scan a flag to prevent a split-operation.
    */
   template <class NodeT>
   void
@@ -1389,17 +1393,27 @@ class BwTree
       const std::vector<const Header_t*>& nodes,
       const std::array<Record, kMaxDeltaRecordNum>& arr,
       const size_t new_rec_num,
-      const bool do_split,
-      const bool is_scan)
+      const bool do_split)
   {
-    constexpr auto kIsSplitLeft = true;
-    auto* node_t = new (GetNodePage()) NodeT{page_size_};
-    auto* r_node_t = do_split ? new (GetNodePage()) NodeT{page_size_} : nullptr;
+    constexpr auto kLeftmost = true;
+    const auto* low_node = static_cast<const NodeT*>(nodes.back());
+    const auto* high_node = static_cast<const NodeT*>(nodes.front());
+    const auto level = low_node->GetLevel();
+
+    // prepare nodes (highest keys are stored before records)
+    auto* node_t = new (GetNodePage()) NodeT{page_size_, low_node->IsLeftmost(), level};
+    NodeT* r_node_t = nullptr;
+    if (do_split) {
+      r_node_t = new (GetNodePage()) NodeT{page_size_, !kLeftmost, level};
+      r_node_t->CopyHighKeyFrom(high_node);
+      node_t->ReserveHighKey();  // a separator key is determined after splitting
+    } else {
+      node_t->CopyHighKeyFrom(high_node);
+    }
     new_node = node_t;
     r_node = r_node_t;
 
     // perform merge-sort to consolidate a node
-    size_t offset = static_cast<size_t>(page_size_) * (is_scan ? 2 : 1);
     size_t j = 0;
     for (int64_t k = nodes.size() - 1; k >= 0; --k) {
       const auto* node = static_cast<const NodeT*>(nodes[k]);
@@ -1408,47 +1422,32 @@ class BwTree
       // check a null key for inner nodes
       size_t i = 0;
       if (!node->IsLeaf() && node->IsLeftmost()) {
-        offset = NodeT::CopyRecordFrom(node_t, node, i++, offset, r_node_t, page_size_);
+        NodeT::CopyRecordFrom(node_t, node, i++, r_node_t);
       }
       for (; i < node_rec_num; ++i) {
         // copy new records
         const auto& node_key = node->GetKey(i);
         for (; j < new_rec_num && Comp{}(arr[j].key, node_key); ++j) {
-          offset = NodeT::CopyRecordFrom(node_t, arr[j].ptr, offset, r_node_t, page_size_);
+          NodeT::CopyRecordFrom(node_t, arr[j].ptr, r_node_t);
         }
 
         // check a new record is updated one
         if (j < new_rec_num && !Comp{}(node_key, arr[j].key)) {
-          offset = NodeT::CopyRecordFrom(node_t, arr[j++].ptr, offset, r_node_t, page_size_);
+          NodeT::CopyRecordFrom(node_t, arr[j++].ptr, r_node_t);
         } else {
-          offset = NodeT::CopyRecordFrom(node_t, node, i, offset, r_node_t, page_size_);
+          NodeT::CopyRecordFrom(node_t, node, i, r_node_t);
         }
       }
     }
 
     // copy remaining new records
     for (; j < new_rec_num; ++j) {
-      offset = NodeT::CopyRecordFrom(node_t, arr[j].ptr, offset, r_node_t, page_size_);
+      NodeT::CopyRecordFrom(node_t, arr[j].ptr, r_node_t);
     }
 
-    // copy the lowest/highest keys
-    const auto* low_node = static_cast<const NodeT*>(nodes.back());
-    const auto* high_node = static_cast<const NodeT*>(nodes.front());
-    if (!do_split) {
-      // consolidated node
-      offset = node_t->CopyLowKeyFrom(low_node);
-      node_t->CopyHighKeyFrom(high_node, offset);
-    } else {
-      // split nodes (`node_t` has been switched to the split-right node)
-      auto* l_node = static_cast<NodeT*>(new_node);
-      offset = l_node->CopyLowKeyFrom(low_node);
-      l_node->CopyHighKeyFrom(node_t, offset, kIsSplitLeft);
-      offset = node_t->CopyLowKeyFrom(node_t);
-      node_t->CopyHighKeyFrom(high_node, offset);
-    }
-
-    if (is_scan) {
-      node_t->SetNodeSizeForScan(page_size_);
+    if (do_split) {
+      // the lowest key of the split-right node is a separator key
+      new_node->CopyHighKeyFromLowKeyOf(r_node);
     }
   }
 
@@ -1474,7 +1473,8 @@ class BwTree
     stack.pop_back();  // remove the split child node to modify its parent node
 
     // create an index-entry delta record to complete split
-    auto* entry_d = new (GetRecPage()) Delta_t{DeltaType::kInsert, r_node, r_pid};
+    auto* entry_d =
+        new (GetRecPage(Delta_t::GetDeltaSize(r_node))) Delta_t{DeltaType::kInsert, r_node, r_pid};
     const auto& key = r_node->GetLowKey();
     const auto rec_len = r_node->GetLowKeyLen() + kPtrLen + kMetaLen;
 
@@ -1498,7 +1498,7 @@ class BwTree
         // try to insert the index-entry delta record
         entry_d->SetNext(head, rec_len);
         if (mapping_table_.CAS(stack.back(), head, entry_d)) {
-          if (entry_d->NeedConsolidation(delta_threshold_, page_size_)) {
+          if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
             TrySMOs(entry_d, stack);
           }
           return;
@@ -1550,7 +1550,8 @@ class BwTree
       -> bool
   {
     // insert a remove-node delta to prevent other threads from modifying this node
-    auto* remove_d = new (GetRecPage()) Delta_t{removed_node->IsLeaf()};
+    auto* remove_d = new (GetRecPage(Delta_t::GetDeltaSize()))
+        Delta_t{DeltaType::kRemoveNode, removed_node->GetLevel()};
     const auto rem_pid = stack.back();
     if (!mapping_table_.CASStrong(rem_pid, head, remove_d)) {
       ReleaseRecPage(remove_d);
@@ -1577,7 +1578,8 @@ class BwTree
 
     // insert a merge delta into the left sibling node
     const auto rem_uintptr = reinterpret_cast<uintptr_t>(removed_node);
-    auto* merge_d = new (GetRecPage()) Delta_t{DeltaType::kMerge, removed_node, rem_uintptr};
+    auto* merge_d = new (GetRecPage(Delta_t::GetDeltaSize(removed_node)))
+        Delta_t{DeltaType::kMerge, removed_node, rem_uintptr};
     const auto diff = removed_node->GetNodeDiff();
     while (true) {
       if (stack.empty()) {
@@ -1596,7 +1598,7 @@ class BwTree
         merge_d->SetNext(sib_head, diff);
         if (mapping_table_.CAS(stack.back(), sib_head, merge_d)) {
           delete_d->SetSiblingPID(stack.back());  // set a shortcut
-          if (merge_d->NeedConsolidation(delta_threshold_, page_size_)) {
+          if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
             TrySMOs(merge_d, stack);
           }
           if constexpr (IsVarLenData<Key>()) {
@@ -1620,7 +1622,7 @@ class BwTree
    */
   auto
   TryDeleteIndexEntry(  //
-      const Header_t* removed_node,
+      const NodeHeader_t* removed_node,
       const Key& del_key,
       const size_t del_key_len,
       std::vector<PageID> stack)  //
@@ -1631,7 +1633,7 @@ class BwTree
     if (del_key_len == 0) return nullptr;  // the leftmost nodes cannot be merged
 
     // insert the delta record into a parent node
-    auto* delete_d = new (GetRecPage()) Delta_t{removed_node};
+    auto* delete_d = new (GetRecPage(Delta_t::GetDeltaSize(removed_node))) Delta_t{removed_node};
     const auto rec_len = delete_d->GetKeyLength() + kPtrLen + kMetaLen;
     const auto& sib_key = removed_node->GetHighKey();
     while (true) {
@@ -1648,7 +1650,7 @@ class BwTree
       if (mapping_table_.CAS(stack.back(), head, delete_d)) break;
     }
 
-    if (delete_d->NeedConsolidation(delta_threshold_, page_size_)) {
+    if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
       TrySMOs(delete_d, stack);
     }
     return delete_d;
@@ -1810,6 +1812,9 @@ class BwTree
 
   /// the size threshold for invoking a merge-operation.
   const size_t min_node_size_{GetMinNodeSize(page_size_)};
+
+  /// the maximum byte usage of nodes (without a header) for invoking a split-operation.
+  const size_t max_usage_{page_size_ - NodeHeader_t::kHeaderLen};
 
   /// a root node of this Bw-tree.
   std::atomic_uint64_t root_{};

@@ -18,7 +18,13 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
 
 // C++ standard libraries
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <functional>
+#include <memory>
+#include <type_traits>
 
 // our libraries
 #include <dbgroup/lock/utility.hpp>
@@ -71,6 +77,21 @@ enum DeltaType : uint16_t {
   kMerge,
 };
 
+/**
+ * @brief IDs of thread-local buffers for loading variable-length keys.
+ *
+ * Each ID has its own buffer, and so keys loaded with different IDs do not overwrite
+ * each other.
+ */
+enum KeyBufID : size_t {
+  kNodeLowKey = 0,
+  kNodeHighKey,
+  kNodeRecKey,
+  kNodeCompKey,
+  kDeltaRecKey,
+  kDeltaCompKey,
+};
+
 /*######################################################################################
  * Internal constants
  *####################################################################################*/
@@ -117,6 +138,61 @@ ShiftAddr(  //
     -> void*
 {
   return static_cast<std::byte*>(const_cast<void*>(addr)) + offset;
+}
+
+/**
+ * @brief Load a key from a given address.
+ *
+ * @tparam Key a target key class.
+ * @tparam kBufID the ID of a thread-local buffer for variable-length keys.
+ * @param addr the address of a target key.
+ * @param key_len the length of a target key.
+ * @return a loaded key.
+ * @note For variable-length keys, the returned key refers to a thread-local buffer, so
+ * it is valid until this function is called with the same buffer ID.
+ */
+template <class Key, KeyBufID kBufID>
+auto
+LoadKey(  //
+    const void* addr,
+    [[maybe_unused]] const size_t key_len)  //
+    -> Key
+{
+  if constexpr (IsVarLenData<Key>()) {
+    using KeyWOPtr = std::remove_pointer_t<Key>;
+    thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
+        tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
+                ::dbgroup::memory::Release<KeyWOPtr>};
+
+    memcpy(tls_key.get(), addr, key_len);
+    return tls_key.get();
+  } else {
+    Key key{};
+    memcpy(std::bit_cast<void*>(&key), addr, sizeof(Key));
+    return key;
+  }
+}
+
+/**
+ * @brief Store a key into a given address.
+ *
+ * @tparam Key a target key class.
+ * @param addr the destination address.
+ * @param key a target key.
+ * @param key_len the length of a target key.
+ */
+template <class Key>
+void
+StoreKey(  //
+    void* addr,
+    const Key& key,
+    const size_t key_len)
+{
+  if constexpr (IsVarLenData<Key>()) {
+    memcpy(addr, key, key_len);
+  } else {
+    memcpy(addr, std::bit_cast<const void*>(&key), key_len);
+  }
 }
 
 /**

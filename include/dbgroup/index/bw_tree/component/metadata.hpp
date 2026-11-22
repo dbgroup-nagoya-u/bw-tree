@@ -17,6 +17,10 @@
 #ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_METADATA_HPP_
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_METADATA_HPP_
 
+// C++ standard libraries
+#include <cstddef>
+#include <cstdint>
+
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 
@@ -42,14 +46,37 @@ class Metadata
   /**
    * @brief Construct a new metadata object.
    *
+   * @param offset an offset to a corresponding record.
+   * @param key_len the length of a key in a corresponding record.
+   * @param rec_len the total length of a corresponding record.
    */
   constexpr Metadata(  //
       const size_t offset,
-      const size_t key_length,
-      const size_t total_length)
-      : offset{static_cast<uint16_t>(offset)}
-      , key_len{static_cast<uint16_t>(key_length)}
-      , rec_len{static_cast<uint16_t>(total_length)}
+      const size_t key_len,
+      const size_t rec_len)
+      : offset{static_cast<uint32_t>(offset)}
+      , key_len{static_cast<uint32_t>(key_len)}
+      , rec_len{static_cast<uint32_t>(rec_len)}
+  {
+  }
+
+  /**
+   * @brief Construct a new metadata object.
+   *
+   * @param deleted a flag for indicating a deleted record.
+   * @param offset an offset to a corresponding record.
+   * @param key_len the length of a key in a corresponding record.
+   * @param rec_len the total length of a corresponding record.
+   */
+  constexpr Metadata(  //
+      const bool deleted,
+      const size_t offset,
+      const size_t key_len,
+      const size_t rec_len)
+      : deleted{static_cast<uint32_t>(deleted)}
+      , offset{static_cast<uint32_t>(offset)}
+      , key_len{static_cast<uint32_t>(key_len)}
+      , rec_len{static_cast<uint32_t>(rec_len)}
   {
   }
 
@@ -87,14 +114,17 @@ class Metadata
    * Public member variables
    *##################################################################################*/
 
+  /// a flag for indicating whether a corresponding record is deleted.
+  uint32_t deleted : 1 {};
+
   /// an offset to a corresponding record.
-  uint32_t offset{};
+  uint32_t offset : 17 {};
 
   /// the length of a key in a corresponding record.
-  uint16_t key_len{};
+  uint32_t key_len : 16 {};
 
   /// the total length of a corresponding record.
-  uint16_t rec_len{};
+  uint32_t rec_len : 16 {};
 };
 
 }  // namespace dbgroup::index::bw_tree::component

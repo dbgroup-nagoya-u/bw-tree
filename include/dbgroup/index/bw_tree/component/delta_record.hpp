@@ -1,5 +1,5 @@
 /*
- * Copyright 2021 Database Group, Nagoya University
+ * Copyright 2026 Database Group, Nagoya University
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,10 +18,15 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_DELTA_RECORD_HPP_
 
 // C++ standard libraries
-#include <optional>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <thread>
 #include <utility>
-#include <vector>
 
 // our libraries
 #include <dbgroup/lock/utility.hpp>
@@ -29,6 +34,7 @@
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
+#include "dbgroup/index/bw_tree/component/node_header.hpp"
 #include "dbgroup/index/bw_tree/component/page_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -36,7 +42,8 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for representing delta records in Bw-tree.
  *
- * NOTE: this class fill a page from top to bottom (low_key => payload => high_key).
+ * NOTE: this class fills a page from top to bottom (key => payload => highest key),
+ * and each delta record has a variable length (see `GetDeltaSize` functions).
  *
  * @tparam Key a target key class.
  * @tparam Comp a comparator class for keys.
@@ -50,22 +57,15 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##################################################################################*/
 
   using Key = Key_t;
-  using KeyWOPtr = std::remove_pointer_t<Key>;
   using Comp = Comp_t;
   using Header = PageHeader<Key, Comp>;
+  using Node = NodeHeader<Key, Comp>;
 
  private:
   using Header::delta_type_;
-  using Header::GetKeyAddr;
-  using Header::GetPayloadAddr;
-  using Header::high_meta_;
-  using Header::is_inner_;
-  using Header::kMetaLen;
-  using Header::kPtrLen;
-  using Header::meta_;
   using Header::next_;
-  using Header::node_size_;
-  using Header::rec_count_;
+  using Header::rec_num_;
+  using Header::usage_;
 
  public:
   /*####################################################################################
@@ -82,6 +82,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   };
 
   /*####################################################################################
+   * Public constants
+   *##################################################################################*/
+
+  /// Header length in bytes.
+  static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(Metadata);
+
+  /*####################################################################################
    * Public constructors for inserting/deleting records in leaf nodes
    *##################################################################################*/
 
@@ -93,6 +100,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param key_len the length of a key.
    * @param payload the address of a payload to be inserted.
    * @param pay_len the length of a payload.
+   * @note The page of this record must have `GetDeltaSize(key_len, pay_len)` bytes.
    */
   DeltaRecord(  //
       const DeltaType delta_type,
@@ -100,10 +108,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const size_t key_len,
       const void* payload,
       const size_t pay_len)
-      : Header{!kIsInner, delta_type, 0, Metadata{kHeaderLen, key_len, key_len + pay_len}}
+      : Header{kLeafLevel, delta_type}
+      , meta_{kHeaderLen, key_len, key_len + pay_len}
   {
-    const auto offset = SetKey(kHeaderLen, key, key_len);
-    memcpy(ShiftAddr(this, offset), payload, pay_len);
+    StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
+    memcpy(ShiftAddr(this, kHeaderLen + key_len), payload, pay_len);
   }
 
   /**
@@ -111,13 +120,15 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *
    * @param key a key to be deleted.
    * @param key_len the length of a key.
+   * @note The page of this record must have `GetDeltaSize(key_len, 0)` bytes.
    */
   DeltaRecord(  //
       const Key& key,
       const size_t key_len)
-      : Header{!kIsInner, kDelete, 0, Metadata{kHeaderLen, key_len, key_len}}
+      : Header{kLeafLevel, kDelete}
+      , meta_{kHeaderLen, key_len, key_len}
   {
-    SetKey(kHeaderLen, key, key_len);
+    StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
   }
 
   /*####################################################################################
@@ -130,68 +141,68 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param d_type a insert-entry or merge delta.
    * @param r_node a split/merged right node.
    * @param r_pid the page ID of a split/merged right node.
+   * @note The page of this record must have `GetDeltaSize(r_node)` bytes.
    */
   DeltaRecord(  //
       const DeltaType d_type,
-      const Header* r_node,
+      const Node* r_node,
       const PageID r_pid)
-      : Header{d_type == kInsert || !r_node->IsLeaf(), d_type}
+      : Header{r_node->GetLevel() + static_cast<size_t>(d_type == kInsert), d_type}
   {
     // copy a lowest key
-    auto key_len = r_node->meta_.key_len;
-    meta_ = Metadata{kHeaderLen, key_len, key_len + kPtrLen};
-    memcpy(&data_block_, r_node->GetKeyAddr(r_node->meta_), key_len);
+    const auto low_len = r_node->GetLowKeyLen();
+    meta_ = Metadata{kHeaderLen, low_len, low_len + kPtrLen};
+    if (low_len > 0) {
+      StoreKey(ShiftAddr(this, kHeaderLen), r_node->GetLowKey(), low_len);
+    }
 
     // set a sibling node
-    const auto offset = SetPayload(kHeaderLen + key_len, r_pid);
+    const auto offset = kHeaderLen + low_len;
+    memcpy(ShiftAddr(this, offset), &r_pid, kPtrLen);
 
     // copy a highest key
-    key_len = r_node->high_meta_.key_len;
-    high_meta_ = Metadata{offset, key_len, key_len};
-    memcpy(ShiftAddr(this, offset), r_node->GetKeyAddr(r_node->high_meta_), key_len);
+    SetHighKey(offset + kPtrLen, r_node);
   }
 
   /**
    * @brief Construct a new delta record for deleting an index-entry.
    *
    * @param removed_node a removed node.
+   * @note The page of this record must have `GetDeltaSize(removed_node)` bytes.
    */
-  explicit DeltaRecord(const Header* removed_node)
-      : Header{kIsInner, kDelete}
+  explicit DeltaRecord(const Node* removed_node)
+      : Header{removed_node->GetLevel() + 1, kDelete}
   {
-    // copy a lowest key
-    const auto low_meta = removed_node->meta_;
-    const auto low_key_len = low_meta.key_len;
-    auto offset = ((kHeaderLen + kWordAlign + low_key_len) & ~kWordAlign) - low_key_len;
-    meta_ = Metadata{offset, low_key_len, low_key_len + kPtrLen};
-    memcpy(ShiftAddr(this, offset), removed_node->GetKeyAddr(low_meta), low_key_len);
+    // copy a lowest key (a sibling page ID is aligned for atomic updates)
+    const auto low_len = removed_node->GetLowKeyLen();
+    auto offset = ((kHeaderLen + kWordAlign + low_len) & ~kWordAlign) - low_len;
+    meta_ = Metadata{offset, low_len, low_len + kPtrLen};
+    if (low_len > 0) {
+      StoreKey(ShiftAddr(this, offset), removed_node->GetLowKey(), low_len);
+    }
 
     // set a sibling node
-    offset += low_key_len;
+    offset += low_len;
     auto* payload = reinterpret_cast<std::atomic<PageID>*>(ShiftAddr(this, offset));
     payload->store(kNullPtr, std::memory_order_relaxed);
-    offset += kPtrLen;
 
     // copy a highest key
-    const auto high_meta = removed_node->high_meta_;
-    const auto high_key_len = high_meta.key_len;
-    high_meta_ = Metadata{offset, high_key_len, high_key_len};
-    memcpy(ShiftAddr(this, offset), removed_node->GetKeyAddr(high_meta), high_key_len);
+    SetHighKey(offset + kPtrLen, removed_node);
   }
 
   /**
    * @brief Construct a new delta record for removing a node.
    *
-   * @param is_leaf a flag for indicating leaf nodes.
+   * @param d_type a remove-node delta.
+   * @param level the level of a removed node.
+   * @note The page of this record must have `GetDeltaSize()` bytes.
    */
-  explicit DeltaRecord(const bool is_leaf)
-      : Header{!is_leaf, kRemoveNode}
+  DeltaRecord(  //
+      [[maybe_unused]] const DeltaType d_type,
+      const size_t level)
+      : Header{level, kRemoveNode}
   {
   }
-
-  /*####################################################################################
-   * Public assignment operators
-   *##################################################################################*/
 
   DeltaRecord(const DeltaRecord&) = delete;
   DeltaRecord(DeltaRecord&&) noexcept = delete;
@@ -206,34 +217,89 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   ~DeltaRecord() = default;
 
   /*####################################################################################
+   * Public utilities for computing page sizes
+   *##################################################################################*/
+
+  /**
+   * @param key_len the length of a key.
+   * @param pay_len the length of a payload (zero for delete-deltas).
+   * @return the size of a delta record in the leaf level.
+   */
+  [[nodiscard]] static constexpr auto
+  GetDeltaSize(  //
+      const size_t key_len,
+      const size_t pay_len)  //
+      -> size_t
+  {
+    return kHeaderLen + key_len + pay_len;
+  }
+
+  /**
+   * @param node a target node.
+   * @return the size of an index-entry/merge/index-delete delta record for a node.
+   */
+  [[nodiscard]] static constexpr auto
+  GetDeltaSize(const Node* node)  //
+      -> size_t
+  {
+    return kHeaderLen + kWordAlign + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
+  }
+
+  /**
+   * @return the size of a remove-node delta record.
+   */
+  [[nodiscard]] static constexpr auto
+  GetDeltaSize()  //
+      -> size_t
+  {
+    return kHeaderLen;
+  }
+
+  /**
+   * @tparam Payload a class of payloads.
+   * @return the maximum size of delta records in bytes.
+   */
+  template <class Payload>
+  [[nodiscard]] static constexpr auto
+  GetMaxDeltaSize()  //
+      -> size_t
+  {
+    constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
+    constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarDataSize : sizeof(Payload);
+    constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
+    constexpr auto kIndexLen = kHeaderLen + kWordAlign + 2 * kKeyLen + kPtrLen;
+    return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
+  }
+
+  /*####################################################################################
    * Public getters/setters for a header
    *##################################################################################*/
 
   /**
    * @param threshold the number of delta records for invoking consolidation.
-   * @param page_size the page size of nodes.
+   * @param max_usage the maximum byte usage of nodes (without a header).
    * @retval true if this delta chain should be consolidated.
    * @retval false otherwise.
    */
   [[nodiscard]] constexpr auto
   NeedConsolidation(  //
       const size_t threshold,
-      const size_t page_size) const  //
+      const size_t max_usage) const  //
       -> bool
   {
-    return delta_type_ != kNotDelta && (rec_count_ >= threshold || node_size_ > page_size);
+    return delta_type_ != kNotDelta && (rec_num_ >= threshold || usage_ > max_usage);
   }
 
   /**
-   * @param page_size the page size of nodes.
+   * @param max_usage the maximum byte usage of nodes (without a header).
    * @retval true if threads should wait for other threads performing SMOs.
    * @retval false otherwise.
    */
   [[nodiscard]] constexpr auto
-  NeedWaitSMOs(const size_t page_size) const  //
+  NeedWaitSMOs(const size_t max_usage) const  //
       -> bool
   {
-    return delta_type_ != kNotDelta && (rec_count_ >= kMaxDeltaRecordNum || node_size_ > page_size);
+    return delta_type_ != kNotDelta && (rec_num_ >= kMaxDeltaRecordNum || usage_ > max_usage);
   }
 
   /**
@@ -250,7 +316,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       ++delta_num;
     }
 
-    return {cur->node_size_, delta_num};
+    return {cur->usage_, delta_num};
   }
 
   /**
@@ -282,15 +348,15 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @brief Set a given pointer as the next one.
    *
    * @param next a pointer to be set as the next one.
-   * @param diff the difference in node sizes.
+   * @param diff the difference in node usage.
    */
   void
   SetNext(  //
       const Header* next,
       const int64_t diff)
   {
-    rec_count_ = (next->delta_type_ == kNotDelta) ? 1 : next->rec_count_ + 1;
-    node_size_ = next->node_size_ + diff;
+    rec_num_ = (next->GetDeltaType() == kNotDelta) ? 1 : next->GetRecordCount() + 1;
+    usage_ = next->GetUsage() + diff;
     next_ = reinterpret_cast<uintptr_t>(next);
   }
 
@@ -310,12 +376,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @return a key in this record.
+   * @note For variable-length keys, the returned key refers to a thread-local buffer.
    */
   [[nodiscard]] auto
   GetKey() const  //
       -> Key
   {
-    return Header::GetKey(meta_);
+    return LoadKey<Key, kDeltaRecKey>(GetKeyAddr(meta_), meta_.key_len);
   }
 
   /**
@@ -327,7 +394,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetPayload() const  //
       -> T
   {
-    return Header::template GetPayload<T>(meta_);
+    T payload{};
+    memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
+    return payload;
   }
 
   /**
@@ -341,8 +410,28 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> size_t
   {
     const auto pay_len = meta_.GetPayloadLength();
-    memcpy(out, GetPayloadAddr(meta_), pay_len);
+    memcpy(out, GetPayloadAddr(), pay_len);
     return pay_len;
+  }
+
+  /**
+   * @return metadata of an embedded record.
+   */
+  [[nodiscard]] constexpr auto
+  GetRecordMeta() const  //
+      -> Metadata
+  {
+    return meta_;
+  }
+
+  /**
+   * @return the address of an embedded record.
+   */
+  [[nodiscard]] constexpr auto
+  GetRecordAddr() const  //
+      -> const void*
+  {
+    return GetKeyAddr(meta_);
   }
 
   /**
@@ -352,7 +441,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetPayloadAtomically() const  //
       -> uintptr_t
   {
-    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr(meta_));
+    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr());
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto payload = payload_addr->load(std::memory_order_relaxed);
@@ -372,30 +461,65 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   void
   SetSiblingPID(const PageID left_pid)
   {
-    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr(meta_));
+    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr());
     payload->store(left_pid, std::memory_order_relaxed);
   }
 
   /*####################################################################################
-   * Public utilities
+   * Public utilities for comparing keys
    *##################################################################################*/
 
   /**
-   * @brief Compute the maximum size of delta records with given template classes.
-   *
-   * @tparam Payload a class of payloads.
-   * @return the maximum size of delta records in bytes.
+   * @param key a target key to be compared.
+   * @retval true if the key of this record is the same as a given one.
+   * @retval false otherwise.
    */
-  template <class Payload>
-  [[nodiscard]] static constexpr auto
-  GetMaxDeltaSize()  //
-      -> size_t
+  [[nodiscard]] auto
+  HasSameKey(const Key& key) const  //
+      -> bool
   {
-    constexpr auto kKeyLen = (IsVarLenData<Key>()) ? kMaxVarDataSize : sizeof(Key);
-    constexpr auto kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarDataSize : sizeof(Payload);
-    constexpr auto kPayLen = (kMaxPayLen > kPtrLen) ? kMaxPayLen : kPtrLen;
-    return (kHeaderLen + 2 * kKeyLen + kPayLen + kCacheAlign) & ~kCacheAlign;
+    const auto& rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    return !Comp{}(key, rec_key) && !Comp{}(rec_key, key);
   }
+
+  /**
+   * @param key a target key to be compared.
+   * @param closed a flag for including the same key.
+   * @retval true if the key of this record is less than or equal to a given key.
+   * @retval false otherwise.
+   */
+  [[nodiscard]] auto
+  LowKeyIsLE(  //
+      const Key& key,
+      const bool closed) const  //
+      -> bool
+  {
+    const auto& low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    return Comp{}(low_key, key) || (closed && !Comp{}(key, low_key));
+  }
+
+  /**
+   * @param key a target key to be compared.
+   * @param closed a flag for including the same key.
+   * @retval true if the highest key is greater than a given key.
+   * @retval false otherwise.
+   */
+  [[nodiscard]] auto
+  HighKeyIsGE(  //
+      const Key& key,
+      const bool closed) const  //
+      -> bool
+  {
+    const auto key_len = high_meta_.key_len;
+    if (key_len == 0) return true;
+
+    const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
+  }
+
+  /*####################################################################################
+   * Public utilities for consolidation
+   *##################################################################################*/
 
   /**
    * @brief Insert this delta record to a given container.
@@ -440,68 +564,65 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Internal constants
    *##################################################################################*/
 
-  /// Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(Header);
+  /// the level of leaf nodes.
+  static constexpr size_t kLeafLevel = 0;
 
-  /// a flag for indicating inner nodes.
-  static constexpr bool kIsInner = true;
-
-  /// the length of keys.
-  static constexpr size_t kKeyLen = sizeof(Key);
+  /// the length of child pointers.
+  static constexpr size_t kPtrLen = sizeof(PageID);
 
   /*####################################################################################
    * Internal getters/setters
    *##################################################################################*/
 
   /**
-   * @brief Set a target key directly.
-   *
-   * @param offset an offset to set a target key.
-   * @param key a target key to be set.
-   * @param key_len the length of a target key.
-   * @return an offset to the top of free space.
+   * @param meta metadata of a corresponding record.
+   * @return an address of a target key.
    */
-  auto
-  SetKey(  //
-      size_t offset,
-      const Key& key,
-      [[maybe_unused]] const size_t key_len)  //
-      -> size_t
+  [[nodiscard]] constexpr auto
+  GetKeyAddr(const Metadata meta) const  //
+      -> void*
   {
-    if constexpr (IsVarLenData<Key>()) {
-      memcpy(ShiftAddr(this, offset), key, key_len);
-      offset += key_len;
-    } else {
-      memcpy(ShiftAddr(this, offset), &key, sizeof(Key));
-      offset += sizeof(Key);
-    }
-
-    return offset;
+    return ShiftAddr(this, meta.offset);
   }
 
   /**
-   * @brief Set a target payload directly.
-   *
-   * @tparam T a class of expected payloads.
-   * @param offset an offset to set a target payload.
-   * @param payload a target payload to be set.
-   * @return an offset to the top of free space.
+   * @return an address of the payload of an embedded record.
    */
-  template <class T>
-  auto
-  SetPayload(  //
-      size_t offset,
-      const T& payload)  //
-      -> size_t
+  [[nodiscard]] constexpr auto
+  GetPayloadAddr() const  //
+      -> void*
   {
-    memcpy(ShiftAddr(this, offset), &payload, sizeof(T));
-    offset += sizeof(T);
-    return offset;
+    return ShiftAddr(this, meta_.offset + meta_.key_len);
+  }
+
+  /**
+   * @brief Copy the highest key of a given node.
+   *
+   * @param offset an offset to the highest key.
+   * @param node a node that has a highest key.
+   */
+  void
+  SetHighKey(  //
+      const size_t offset,
+      const Node* node)
+  {
+    const auto& high_key = node->GetHighKey();
+    if (!high_key) return;
+
+    const auto key_len = node->GetHighKeyLen();
+    high_meta_ = Metadata{offset, key_len, key_len};
+    StoreKey(ShiftAddr(this, offset), *high_key, key_len);
   }
 
   /*####################################################################################
    * Internal member variables
    *##################################################################################*/
+
+  /// metadata of an embedded record.
+  Metadata meta_;
+
+  /// metadata of a highest key (only for index-entry/merge/index-delete deltas).
+  Metadata high_meta_;
 
   /// an actual data block for records.
   std::byte data_block_[0]{};

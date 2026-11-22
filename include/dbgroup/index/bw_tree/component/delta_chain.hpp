@@ -32,8 +32,9 @@ namespace dbgroup::index::bw_tree::component
  * @brief A class for managing procedures for delta-chains.
  *
  * @tparam DeltaRecord a class of delta records.
+ * @tparam Node a class of base nodes.
  */
-template <class DeltaRecord>
+template <class DeltaRecord, class Node>
 class DeltaChain
 {
  public:
@@ -113,7 +114,7 @@ class DeltaChain
 
         case kNotDelta:
         default:
-          if (!has_smo && !delta->HighKeyIsGE(key, !closed)) {
+          if (!has_smo && !AsNode(delta)->HighKeyIsGE(key, !closed)) {
             // a sibling node includes a target key
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
@@ -186,7 +187,7 @@ class DeltaChain
         case kNotDelta:
         default:
           // check whether the node contains a target key
-          if (!has_smo && !delta->HighKeyIsGE(key, kOpen)) {
+          if (!has_smo && !AsNode(delta)->HighKeyIsGE(key, kOpen)) {
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -273,8 +274,9 @@ class DeltaChain
         default:
           // check whether the node contains a target key
           if (!key_found) {
-            if (!delta->IsLeftmost() && delta->HasSameKey(key)) return kAbortMerge;
-            if (!has_smo && !delta->HighKeyIsGE(key, kOpen)) {
+            const auto* node = AsNode(delta);
+            if (node->HasSameKey(key)) return kAbortMerge;  // the removed node is leftmost
+            if (!has_smo && !node->HighKeyIsGE(key, kOpen)) {
               out_ptr = delta->template GetNext<uintptr_t>();
               return kKeyIsInSibling;
             }
@@ -323,7 +325,7 @@ class DeltaChain
 
         case kNotDelta:
           // check whether the node contains a target key
-          if (!delta->HighKeyIsGE(key, !closed)) {
+          if (!AsNode(delta)->HighKeyIsGE(key, !closed)) {
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -372,6 +374,22 @@ class DeltaChain
           return rec_num;
       }
     }
+  }
+
+ private:
+  /*####################################################################################
+   * Internal utilities
+   *##################################################################################*/
+
+  /**
+   * @param page a page that has reached the end of a delta chain.
+   * @return the base node of a delta chain.
+   */
+  static constexpr auto
+  AsNode(const DeltaRecord* page)  //
+      -> const Node*
+  {
+    return static_cast<const Node*>(static_cast<const Header*>(page));
   }
 };
 

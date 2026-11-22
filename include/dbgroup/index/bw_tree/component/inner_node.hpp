@@ -19,7 +19,7 @@
 
 // C++ standard libraries
 #include <cstddef>
-#include <cstring>
+#include <cstdint>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -31,8 +31,8 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for representing inner nodes in Bw-tree.
  *
- * NOTE: inner nodes have a lowest key in their record region (i.e., the first record
- * has a lowest key), and the leftmost record in the leftmost node does not have a key.
+ * NOTE: the first record has a lowest key (i.e., a separator key in its parent node),
+ * and the first record in the leftmost node does not have a key.
  *
  * @tparam Key a target key class.
  * @tparam Comp a comparator class for keys.
@@ -45,18 +45,9 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##################################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
-  using Header = typename Base::Header;
-  using Base::GetBottomOffset;
-  using Base::GetKeyAddrOf;
-  using Base::GetMetaOf;
   using Base::GetRecordKey;
-  using Base::kMetaLen;
-  using Base::kPtrLen;
-  using Base::meta_;
-  using Base::meta_array_;
-  using Base::node_size_;
-  using Base::rec_count_;
-  using Base::SetPayload;
+  using Base::meta_arr_;
+  using Base::rec_num_;
 
  public:
   /*####################################################################################
@@ -67,40 +58,35 @@ class InnerNode : public NodeHeader<Key, Comp>
    * @brief Construct an empty inner node.
    *
    * @param page_size the page size of this node.
+   * @param leftmost a flag for indicating leftmost nodes.
+   * @param level the level where this node is.
    */
-  constexpr explicit InnerNode(const size_t page_size)
-      : Base{kIsInner, page_size}
+  constexpr InnerNode(  //
+      const size_t page_size,
+      const bool leftmost,
+      const size_t level)
+      : Base{page_size, level, leftmost}
   {
   }
 
   /**
    * @brief Construct a new root node.
    *
-   * @param split_d an index-entry delta record for a split-right node.
+   * @tparam DeltaT a class of delta records.
+   * @param entry_d an index-entry delta record for a split-right node.
    * @param left_pid the page ID of a split-left child.
    * @param page_size the page size of this node.
    */
+  template <class DeltaT>
   InnerNode(  //
-      const Header* split_d,
+      const DeltaT* entry_d,
       const PageID left_pid,
       const size_t page_size)
-      : Base{kIsInner, page_size}
+      : Base{page_size, entry_d->GetLevel(), kLeftmost}
   {
-    // set a split-left page
-    auto offset = SetPayload(page_size, left_pid);
-    meta_array_[0] = Metadata{offset, 0, kPtrLen};
-
-    // set a split-right page
-    const auto meta = GetMetaOf(split_d);
-    const auto key_len = meta.key_len;
-    const auto right_pid = Base::template GetPayloadOf<PageID>(split_d, meta);
-    offset = SetPayload(offset, right_pid);
-    offset -= key_len;
-    memcpy(ShiftAddr(this, offset), GetKeyAddrOf(split_d, meta), key_len);
-    meta_array_[1] = Metadata{offset, key_len, key_len + kPtrLen};
-
-    rec_count_ = 2;
-    node_size_ += 2 * kMetaLen + page_size - offset;
+    const auto& key = entry_d->GetKey();
+    this->AddRecord(key, 0, left_pid);  // the leftmost child does not have a key
+    this->AddRecord(key, entry_d->GetKeyLength(), entry_d->template GetPayload<PageID>());
   }
 
   InnerNode(const InnerNode&) = delete;
@@ -127,7 +113,7 @@ class InnerNode : public NodeHeader<Key, Comp>
   GetChild(const size_t pos) const  //
       -> PageID
   {
-    return this->template GetPayload<PageID>(meta_array_[pos]);
+    return this->template GetPayload<PageID>(meta_arr_[pos]);
   }
 
   /**
@@ -161,10 +147,10 @@ class InnerNode : public NodeHeader<Key, Comp>
       -> PageID
   {
     int64_t begin_pos = 1;
-    auto end_pos = static_cast<int64_t>(rec_count_) - 1;
+    auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto& index_key = GetRecordKey(meta_array_[pos]);
+      const auto& index_key = GetRecordKey(meta_arr_[pos]);
 
       if (Comp{}(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
@@ -179,35 +165,13 @@ class InnerNode : public NodeHeader<Key, Comp>
     return GetChild(static_cast<size_t>(begin_pos - 1));
   }
 
-  /*####################################################################################
-   * Public utilities for consolidation
-   *##################################################################################*/
-
-  /**
-   * @brief Set a lowest key for consolidation.
-   *
-   * Inner nodes have a lowest key in their record region, so this function only
-   * refers the first record.
-   *
-   * @param node an original node (unused for inner nodes).
-   * @return an initial offset.
-   */
-  auto
-  CopyLowKeyFrom([[maybe_unused]] const InnerNode* node)  //
-      -> size_t
-  {
-    meta_ = meta_array_[0];
-    meta_.rec_len = meta_.key_len;
-    return GetBottomOffset();
-  }
-
  private:
   /*####################################################################################
    * Internal constants
    *##################################################################################*/
 
-  /// a flag for indicating inner nodes.
-  static constexpr bool kIsInner = true;
+  /// a flag for indicating leftmost nodes.
+  static constexpr bool kLeftmost = true;
 };
 
 }  // namespace dbgroup::index::bw_tree::component
