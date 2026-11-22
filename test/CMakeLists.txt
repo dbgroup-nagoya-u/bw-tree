@@ -97,5 +97,4 @@ ADD_DBGROUP_TEST("metadata_test")
 ADD_DBGROUP_TEST("delta_record_test")
 ADD_DBGROUP_TEST("node_test")
 ADD_DBGROUP_TEST("single_thread_test")
-# TODO: enable after supporting concurrency control
-# ADD_DBGROUP_TEST("multi_thread_test")
+ADD_DBGROUP_TEST("multi_thread_test")
