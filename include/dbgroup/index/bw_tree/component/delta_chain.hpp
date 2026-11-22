@@ -44,7 +44,7 @@ class DeltaChain
   using Key = typename DeltaRecord::Key;
   using Comp = typename DeltaRecord::Comp;
   using Record = typename DeltaRecord::Record;
-  using ConsolidateInfo = std::pair<const void*, const void*>;
+  using Header = typename DeltaRecord::Header;
 
   /*####################################################################################
    * Public utilities
@@ -98,7 +98,7 @@ class DeltaChain
           // check whether the merged node contains a target key
           if (delta->LowKeyIsLE(key, closed)) {
             // check whether the node contains a target key
-            const auto* merged_node = delta->template GetPayload<DeltaRecord*>();
+            const auto* merged_node = delta->template GetPayload<const Header*>();
             if (!has_smo && !delta->HighKeyIsGE(key, !closed)) {
               out_ptr = merged_node->template GetNext<uintptr_t>();
               return kKeyIsInSibling;
@@ -170,7 +170,7 @@ class DeltaChain
           // check whether the merged node contains a target key
           if (delta->LowKeyIsLE(key, kClosed)) {
             // check whether the node contains a target key
-            const auto* merged_node = delta->template GetPayload<DeltaRecord*>();
+            const auto* merged_node = delta->template GetPayload<const Header*>();
             if (!has_smo && !delta->HighKeyIsGE(key, kOpen)) {
               out_ptr = merged_node->template GetNext<uintptr_t>();
               return kKeyIsInSibling;
@@ -252,7 +252,7 @@ class DeltaChain
           // check whether the merged node contains a target key
           if (delta->LowKeyIsLE(key, kClosed)) {
             // check whether the node contains a target key
-            const auto* merged_node = delta->template GetPayload<DeltaRecord*>();
+            const auto* merged_node = delta->template GetPayload<const Header*>();
             if (!has_smo && !key_found && !delta->HighKeyIsGE(key, kOpen)) {
               out_ptr = merged_node->template GetNext<uintptr_t>();
               return kKeyIsInSibling;
@@ -315,7 +315,7 @@ class DeltaChain
         case kMerge:
           // check whether the node contains a target key
           if (!delta->HighKeyIsGE(key, !closed)) {
-            const auto* merged_node = delta->template GetPayload<DeltaRecord*>();
+            const auto* merged_node = delta->template GetPayload<const Header*>();
             out_ptr = merged_node->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -347,7 +347,7 @@ class DeltaChain
   Sort(  //
       const DeltaRecord* delta,
       std::array<Record, kMaxDeltaRecordNum>& arr,
-      std::vector<const void*>& nodes)  //
+      std::vector<const Header*>& nodes)  //
       -> size_t
   {
     // traverse and sort a delta chain
@@ -362,7 +362,7 @@ class DeltaChain
 
         case kMerge: {
           // keep the merged node and the corresponding separator key
-          nodes.emplace_back(delta->GetPayload());
+          nodes.emplace_back(delta->template GetPayload<const Header*>());
           break;
         }
 

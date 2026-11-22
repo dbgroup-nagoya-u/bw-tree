@@ -26,7 +26,9 @@
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
-#include "dbgroup/index/bw_tree/component/node.hpp"
+#include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/inner_node.hpp"
+#include "dbgroup/index/bw_tree/component/leaf_node.hpp"
 #include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
@@ -35,11 +37,12 @@ namespace dbgroup::index::bw_tree::component::test
  * Classes for templated testing
  *####################################################################################*/
 
-template <template <class K, class C> class NodeType, class KeyType, class PayloadType>
+template <class KeyType, class PayloadType>
 struct Target {
   using Key = KeyType;
   using Payload = PayloadType;
-  using Node = NodeType<typename Key::Data, typename Key::Comp>;
+  using Leaf = LeafNode<typename Key::Data, typename Key::Comp>;
+  using Inner = InnerNode<typename Key::Data, typename Key::Comp>;
 };
 
 /*######################################################################################
@@ -54,7 +57,8 @@ class NodeFixture : public testing::Test
    *##################################################################################*/
 
   // define type aliases for simplicity
-  using Node_t = typename Target::Node;
+  using LeafNode_t = typename Target::Leaf;
+  using InnerNode_t = typename Target::Inner;
 
  protected:
   /*####################################################################################
@@ -62,7 +66,6 @@ class NodeFixture : public testing::Test
    *##################################################################################*/
 
   static constexpr size_t kPageSize = kDefaultPageSize;
-  static constexpr bool kIsInner = true;
 
   /*####################################################################################
    * Setup/Teardown
@@ -102,12 +105,29 @@ class NodeFixture : public testing::Test
   void
   VerifyInitialRootConstructor()
   {
-    auto* node = new (GetPage()) Node_t{!kIsInner, kPageSize};
+    auto* node = new (GetPage()) LeafNode_t{kPageSize};
 
     EXPECT_TRUE(node->IsLeaf());
+    EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
     EXPECT_EQ(0, node->GetRecordCount());
     EXPECT_EQ(nullptr, node->GetNext());
     EXPECT_EQ(0, node->GetLowKeyLen());
+    EXPECT_FALSE(node->GetHighKey());
+
+    ReleasePage(node);
+  }
+
+  void
+  VerifyEmptyInnerConstructor()
+  {
+    auto* node = new (GetPage()) InnerNode_t{kPageSize};
+
+    EXPECT_FALSE(node->IsLeaf());
+    EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
+    EXPECT_EQ(0, node->GetRecordCount());
+    EXPECT_EQ(nullptr, node->GetNext());
+    EXPECT_EQ(0, node->GetLowKeyLen());
+    EXPECT_FALSE(node->GetHighKey());
 
     ReleasePage(node);
   }
@@ -128,12 +148,12 @@ using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
 
 using TestTargets = ::testing::Types<  //
-    Target<Node, UInt8, UInt8>,        // fixed-length keys
-    Target<Node, UInt4, UInt8>,        // small keys
-    Target<Node, UInt8, UInt4>,        // small payloads
-    Target<Node, UInt4, UInt4>,        // small keys/payloads
-    Target<Node, Var, UInt8>,          // variable-length keys
-    Target<Node, Ptr, Ptr>             // pointer key/payload
+    Target<UInt8, UInt8>,              // fixed-length keys
+    Target<UInt4, UInt8>,              // small keys
+    Target<UInt8, UInt4>,              // small payloads
+    Target<UInt4, UInt4>,              // small keys/payloads
+    Target<Var, UInt8>,                // variable-length keys
+    Target<Ptr, Ptr>                   // pointer key/payload
     >;
 TYPED_TEST_SUITE(NodeFixture, TestTargets);
 
@@ -148,6 +168,11 @@ TYPED_TEST_SUITE(NodeFixture, TestTargets);
 TYPED_TEST(NodeFixture, ConstructedInitialRootHasExpectedValues)
 {  //
   TestFixture::VerifyInitialRootConstructor();
+}
+
+TYPED_TEST(NodeFixture, ConstructedEmptyInnerNodeHasExpectedValues)
+{  //
+  TestFixture::VerifyEmptyInnerConstructor();
 }
 
 }  // namespace dbgroup::index::bw_tree::component::test

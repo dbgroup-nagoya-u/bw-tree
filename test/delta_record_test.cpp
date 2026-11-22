@@ -65,6 +65,17 @@ class DeltaRecordFixture : public testing::Test
   using Record = typename Delta_t::Record;
   using KeyWOPtr = std::remove_pointer_t<Key>;
 
+  /// a deleter for pages allocated by `GetPage`.
+  struct PageDeleter {
+    void
+    operator()(Delta_t* page) const
+    {
+      ::operator delete(page);
+    }
+  };
+
+  using DeltaPtr = std::unique_ptr<Delta_t, PageDeleter>;
+
  protected:
   /*####################################################################################
    * Internal constants
@@ -107,38 +118,38 @@ class DeltaRecordFixture : public testing::Test
       const DeltaType type,
       const Key& key,
       const Payload& payload)  //
-      -> std::unique_ptr<Delta_t>
+      -> DeltaPtr
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
     auto* raw_p = new (GetPage())
         Delta_t{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
-    return std::unique_ptr<Delta_t>{raw_p};
+    return DeltaPtr{raw_p};
   }
 
   static auto
   CreateLeafDeleteDelta(const Key& key)  //
-      -> std::unique_ptr<Delta_t>
+      -> DeltaPtr
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
     auto* raw_p = new (GetPage()) Delta_t{key, key_len};
 
-    return std::unique_ptr<Delta_t>{raw_p};
+    return DeltaPtr{raw_p};
   }
 
   static auto
   CreateSplitMergeDelta(  //
       const DeltaType type,
-      const std::unique_ptr<Delta_t>& dummy_d,
+      const DeltaPtr& dummy_d,
       const PageID dummy_pid)  //
-      -> std::unique_ptr<Delta_t>
+      -> DeltaPtr
   {
     auto* raw_p = new (GetPage()) Delta_t{type, dummy_d.get(), dummy_pid};
-    return std::unique_ptr<Delta_t>{raw_p};
+    return DeltaPtr{raw_p};
   }
 
   static void
   CheckLowKey(  //
-      const std::unique_ptr<Delta_t>& delta,
+      const DeltaPtr& delta,
       const Key& key)
   {
     EXPECT_TRUE(delta->HasSameKey(key));
@@ -218,7 +229,7 @@ class DeltaRecordFixture : public testing::Test
   void
   VerifyRemoveNodeConstructor()
   {
-    std::unique_ptr<Delta_t> delta{new (GetPage()) Delta_t{true}};
+    DeltaPtr delta{new (GetPage()) Delta_t{true}};
 
     EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kRemoveNode, delta->GetDeltaType());
@@ -231,7 +242,7 @@ class DeltaRecordFixture : public testing::Test
     constexpr auto kHalfDeltaNum = kMaxDeltaRecordNum / 2;
 
     std::vector<size_t> ids{};
-    std::vector<std::unique_ptr<Delta_t>> entities{};
+    std::vector<DeltaPtr> entities{};
     std::mt19937_64 rand{kRandomSeed};
     auto&& records = CreateTempRecords();
 

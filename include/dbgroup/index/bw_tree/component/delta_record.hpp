@@ -29,6 +29,7 @@
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
+#include "dbgroup/index/bw_tree/component/page_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -38,10 +39,10 @@ namespace dbgroup::index::bw_tree::component
  * NOTE: this class fill a page from top to bottom (low_key => payload => high_key).
  *
  * @tparam Key a target key class.
- * @tparam Comp a comparetor class for keys.
+ * @tparam Comp a comparator class for keys.
  */
 template <class Key_t, class Comp_t>
-class DeltaRecord
+class DeltaRecord : public PageHeader<Key_t, Comp_t>
 {
  public:
   /*####################################################################################
@@ -51,7 +52,22 @@ class DeltaRecord
   using Key = Key_t;
   using KeyWOPtr = std::remove_pointer_t<Key>;
   using Comp = Comp_t;
+  using Header = PageHeader<Key, Comp>;
 
+ private:
+  using Header::delta_type_;
+  using Header::GetKeyAddr;
+  using Header::GetPayloadAddr;
+  using Header::high_meta_;
+  using Header::is_inner_;
+  using Header::kMetaLen;
+  using Header::kPtrLen;
+  using Header::meta_;
+  using Header::next_;
+  using Header::node_size_;
+  using Header::rec_count_;
+
+ public:
   /*####################################################################################
    * Public classes
    *##################################################################################*/
@@ -62,7 +78,7 @@ class DeltaRecord
    */
   struct Record {
     Key key;
-    const void* ptr;
+    const DeltaRecord* ptr;
   };
 
   /*####################################################################################
@@ -84,9 +100,7 @@ class DeltaRecord
       const size_t key_len,
       const void* payload,
       const size_t pay_len)
-      : is_inner_{kLeaf}
-      , delta_type_{delta_type}
-      , meta_{kHeaderLen, key_len, key_len + pay_len}
+      : Header{!kIsInner, delta_type, 0, Metadata{kHeaderLen, key_len, key_len + pay_len}}
   {
     const auto offset = SetKey(kHeaderLen, key, key_len);
     memcpy(ShiftAddr(this, offset), payload, pay_len);
@@ -101,9 +115,7 @@ class DeltaRecord
   DeltaRecord(  //
       const Key& key,
       const size_t key_len)
-      : is_inner_{kLeaf}
-      , delta_type_{kDelete}
-      , meta_{kHeaderLen, key_len, key_len}
+      : Header{!kIsInner, kDelete, 0, Metadata{kHeaderLen, key_len, key_len}}
   {
     SetKey(kHeaderLen, key, key_len);
   }
@@ -121,10 +133,9 @@ class DeltaRecord
    */
   DeltaRecord(  //
       const DeltaType d_type,
-      const DeltaRecord* r_node,
+      const Header* r_node,
       const PageID r_pid)
-      : is_inner_{d_type == kInsert ? static_cast<uint16_t>(kInner) : r_node->is_inner_}
-      , delta_type_{d_type}
+      : Header{d_type == kInsert || !r_node->IsLeaf(), d_type}
   {
     // copy a lowest key
     auto key_len = r_node->meta_.key_len;
@@ -135,9 +146,9 @@ class DeltaRecord
     const auto offset = SetPayload(kHeaderLen + key_len, r_pid);
 
     // copy a highest key
-    key_len = r_node->high_key_meta_.key_len;
-    high_key_meta_ = Metadata{offset, key_len, key_len};
-    memcpy(ShiftAddr(this, offset), r_node->GetKeyAddr(r_node->high_key_meta_), key_len);
+    key_len = r_node->high_meta_.key_len;
+    high_meta_ = Metadata{offset, key_len, key_len};
+    memcpy(ShiftAddr(this, offset), r_node->GetKeyAddr(r_node->high_meta_), key_len);
   }
 
   /**
@@ -145,9 +156,8 @@ class DeltaRecord
    *
    * @param removed_node a removed node.
    */
-  explicit DeltaRecord(const DeltaRecord* removed_node)
-      : is_inner_{kInner}
-      , delta_type_{kDelete}
+  explicit DeltaRecord(const Header* removed_node)
+      : Header{kIsInner, kDelete}
   {
     // copy a lowest key
     const auto low_meta = removed_node->meta_;
@@ -163,9 +173,9 @@ class DeltaRecord
     offset += kPtrLen;
 
     // copy a highest key
-    const auto high_meta = removed_node->high_key_meta_;
+    const auto high_meta = removed_node->high_meta_;
     const auto high_key_len = high_meta.key_len;
-    high_key_meta_ = Metadata{offset, high_key_len, high_key_len};
+    high_meta_ = Metadata{offset, high_key_len, high_key_len};
     memcpy(ShiftAddr(this, offset), removed_node->GetKeyAddr(high_meta), high_key_len);
   }
 
@@ -175,8 +185,7 @@ class DeltaRecord
    * @param is_leaf a flag for indicating leaf nodes.
    */
   explicit DeltaRecord(const bool is_leaf)
-      : is_inner_{static_cast<uint16_t>(!is_leaf)}
-      , delta_type_{kRemoveNode}
+      : Header{!is_leaf, kRemoveNode}
   {
   }
 
@@ -199,73 +208,6 @@ class DeltaRecord
   /*####################################################################################
    * Public getters/setters for a header
    *##################################################################################*/
-
-  /**
-   * @retval true if this is a leaf node.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] constexpr auto
-  IsLeaf() const  //
-      -> bool
-  {
-    return is_inner_ == kLeaf;
-  }
-
-  /**
-   * @retval true if this node is leftmost in its tree level.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] constexpr auto
-  IsLeftmost() const  //
-      -> bool
-  {
-    return meta_.key_len == 0;
-  }
-
-  /**
-   * @param key a target key to be compared.
-   * @retval true if this record has the same key with a given one.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] auto
-  HasSameKey(const Key& key) const  //
-      -> bool
-  {
-    const auto& rec_key = GetKey();
-    return !Comp{}(key, rec_key) && !Comp{}(rec_key, key);
-  }
-
-  /**
-   * @param key a target key to be compared.
-   * @param closed a flag for including the same key.
-   * @retval true if the lowest key is less than or equal to a given key.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] auto
-  LowKeyIsLE(  //
-      const Key& key,
-      const bool closed) const  //
-      -> bool
-  {
-    const auto& low_key = GetKey();
-    return Comp{}(low_key, key) || (closed && !Comp{}(key, low_key));
-  }
-
-  /**
-   * @param key a target key to be compared.
-   * @param closed a flag for including the same key.
-   * @retval true if the highest key is greater than a given key.
-   * @retval false otherwise.
-   */
-  [[nodiscard]] auto
-  HighKeyIsGE(  //
-      const Key& key,
-      const bool closed) const  //
-      -> bool
-  {
-    const auto& high_key = GetHighKey();
-    return !high_key || Comp{}(key, *high_key) || (closed && !Comp{}(*high_key, key));
-  }
 
   /**
    * @param threshold the number of delta records for invoking consolidation.
@@ -292,36 +234,6 @@ class DeltaRecord
       -> bool
   {
     return delta_type_ != kNotDelta && (rec_count_ >= kMaxDeltaRecordNum || node_size_ > page_size);
-  }
-
-  /**
-   * @return the modification type of this delta record.
-   */
-  [[nodiscard]] constexpr auto
-  GetDeltaType() const  //
-      -> DeltaType
-  {
-    return static_cast<DeltaType>(delta_type_);
-  }
-
-  /**
-   * @return the byte length of this node.
-   */
-  [[nodiscard]] constexpr auto
-  GetNodeSize() const  //
-      -> size_t
-  {
-    return node_size_;
-  }
-
-  /**
-   * @return the number of delta records in this chain.
-   */
-  [[nodiscard]] constexpr auto
-  GetRecordCount() const  //
-      -> size_t
-  {
-    return rec_count_;
   }
 
   /**
@@ -356,30 +268,6 @@ class DeltaRecord
   }
 
   /**
-   * @return a highest key in a target record if exist.
-   */
-  [[nodiscard]] auto
-  GetHighKey() const  //
-      -> std::optional<Key>
-  {
-    const auto key_len = high_key_meta_.key_len;
-    if (key_len == 0) return std::nullopt;
-
-    Key key;
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-          tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
-                  ::dbgroup::memory::Release<KeyWOPtr>};
-
-      key = tls_key.get();
-      memcpy(key, GetKeyAddr(high_key_meta_), key_len);
-    } else {
-      memcpy(&key, GetKeyAddr(high_key_meta_), sizeof(Key));
-    }
-    return key;
-  }
-
-  /**
    * @brief Update the delta-modification type of this record with a given one.
    *
    * @param type a modification type to be updated.
@@ -398,7 +286,7 @@ class DeltaRecord
    */
   void
   SetNext(  //
-      const DeltaRecord* next,
+      const Header* next,
       const int64_t diff)
   {
     rec_count_ = (next->delta_type_ == kNotDelta) ? 1 : next->rec_count_ + 1;
@@ -427,18 +315,7 @@ class DeltaRecord
   GetKey() const  //
       -> Key
   {
-    Key key;
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-          tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
-                  ::dbgroup::memory::Release<KeyWOPtr>};
-
-      key = tls_key.get();
-      memcpy(key, GetKeyAddr(meta_), meta_.key_len);
-    } else {
-      memcpy(&key, GetKeyAddr(meta_), sizeof(Key));
-    }
-    return key;
+    return Header::GetKey(meta_);
   }
 
   /**
@@ -450,9 +327,7 @@ class DeltaRecord
   GetPayload() const  //
       -> T
   {
-    T payload{};
-    memcpy(&payload, GetPayloadAddr(), sizeof(T));
-    return payload;
+    return Header::template GetPayload<T>(meta_);
   }
 
   /**
@@ -466,7 +341,7 @@ class DeltaRecord
       -> size_t
   {
     const auto pay_len = meta_.GetPayloadLength();
-    memcpy(out, GetPayloadAddr(), pay_len);
+    memcpy(out, GetPayloadAddr(meta_), pay_len);
     return pay_len;
   }
 
@@ -477,7 +352,7 @@ class DeltaRecord
   GetPayloadAtomically() const  //
       -> uintptr_t
   {
-    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr());
+    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr(meta_));
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto payload = payload_addr->load(std::memory_order_relaxed);
@@ -497,7 +372,7 @@ class DeltaRecord
   void
   SetSiblingPID(const PageID left_pid)
   {
-    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr());
+    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr(meta_));
     payload->store(left_pid, std::memory_order_relaxed);
   }
 
@@ -566,41 +441,17 @@ class DeltaRecord
    *##################################################################################*/
 
   /// Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(DeltaRecord);
+  static constexpr size_t kHeaderLen = sizeof(Header);
+
+  /// a flag for indicating inner nodes.
+  static constexpr bool kIsInner = true;
 
   /// the length of keys.
   static constexpr size_t kKeyLen = sizeof(Key);
 
-  /// the length of child pointers.
-  static constexpr size_t kPtrLen = sizeof(PageID);
-
-  /// the length of record metadata.
-  static constexpr size_t kMetaLen = sizeof(Metadata);
-
   /*####################################################################################
    * Internal getters/setters
    *##################################################################################*/
-
-  /**
-   * @param meta metadata of a corresponding record.
-   * @return an address of a target key.
-   */
-  [[nodiscard]] constexpr auto
-  GetKeyAddr(const Metadata meta) const  //
-      -> void*
-  {
-    return ShiftAddr(this, meta.offset);
-  }
-
-  /**
-   * @return an address of a target payload.
-   */
-  [[nodiscard]] constexpr auto
-  GetPayloadAddr() const  //
-      -> void*
-  {
-    return ShiftAddr(this, meta_.offset + meta_.key_len);
-  }
 
   /**
    * @brief Set a target key directly.
@@ -651,30 +502,6 @@ class DeltaRecord
   /*####################################################################################
    * Internal member variables
    *##################################################################################*/
-
-  /// a flag for indicating whether this node is a leaf or internal node.
-  uint16_t is_inner_ : 1;
-
-  /// a flag for indicating the types of delta records.
-  uint16_t delta_type_ : 3;
-
-  /// a blank block for alignment.
-  uint16_t : 0;
-
-  /// the number of delta records in this chain.
-  uint16_t rec_count_{0};
-
-  /// the size of this logical node in bytes.
-  uint32_t node_size_{0};
-
-  /// the pointer to the next node or delta record.
-  uintptr_t next_{kNullPtr};
-
-  /// metadata of an embedded record.
-  Metadata meta_{};
-
-  /// metadata of a highest key.
-  Metadata high_key_meta_{};
 
   /// an actual data block for records.
   std::byte data_block_[0]{};
