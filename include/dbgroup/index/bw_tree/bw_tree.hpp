@@ -363,7 +363,7 @@ class BwTree
       insert_d->SetNext(head, rec_len);
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
         if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-          TrySMOs(insert_d, stack);
+          TrySMOs<LeafNode>(insert_d, stack);
         }
         return true;
       }
@@ -413,7 +413,7 @@ class BwTree
       delete_d->SetNext(head, -rec_len);
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
         if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-          TrySMOs(delete_d, stack);
+          TrySMOs<LeafNode>(delete_d, stack);
         }
         return true;
       }
@@ -1278,16 +1278,18 @@ class BwTree
    *
    * This function will perform splitting/merging if needed.
    *
+   * @tparam NodeT a class of target nodes.
    * @param head a head delta record of a target delta chain.
    * @param stack a stack of traversed nodes.
    */
+  template <class NodeT>
   void
   TrySMOs(  //
       Delta* head,
       std::vector<PageID>& stack)
   {
-    NodeHeader* new_node = nullptr;
-    NodeHeader* r_node = nullptr;
+    NodeT* new_node = nullptr;
+    NodeT* r_node = nullptr;
 
     // recheck other threads have modified this delta chain
     const auto pid = stack.back();
@@ -1322,16 +1324,18 @@ class BwTree
   /**
    * @brief Consolidate a given node.
    *
+   * @tparam NodeT a class of target nodes.
    * @param[in] head the head pointer of a target node.
    * @param[out] new_node a consolidated node (or a split-left node).
    * @param[out] r_node a split-right node if splitting is needed.
    * @return the status of a consolidation result.
    */
+  template <class NodeT>
   auto
   TryConsolidate(  //
       const Delta* head,
-      NodeHeader*& new_node,
-      NodeHeader*& r_node)  //
+      NodeT*& new_node,
+      NodeT*& r_node)  //
       -> SMOsRC
   {
     thread_local std::vector<const Header*> nodes{};
@@ -1347,11 +1351,7 @@ class BwTree
     const auto do_split = usage > max_usage_;
 
     // consolidate a target node
-    if (head->IsLeaf()) {
-      Consolidate<LeafNode>(new_node, r_node, nodes, records, rec_num, do_split);
-    } else {
-      Consolidate<InnerNode>(new_node, r_node, nodes, records, rec_num, do_split);
-    }
+    Consolidate(new_node, r_node, nodes, records, rec_num, do_split);
 
     if (do_split) return kTrySplit;
     // merging small nodes is disabled until index entries are deleted logically
@@ -1372,8 +1372,8 @@ class BwTree
   template <class NodeT>
   void
   Consolidate(  //
-      NodeHeader*& new_node,
-      NodeHeader*& r_node,
+      NodeT*& new_node,
+      NodeT*& r_node,
       const std::vector<const Header*>& nodes,
       const std::array<Record, kMaxDeltaRecordNum>& arr,
       const size_t new_rec_num,
@@ -1438,14 +1438,16 @@ class BwTree
   /**
    * @brief Try splitting a target node.
    *
+   * @tparam NodeT a class of split nodes.
    * @param l_node a split-left node to be updated.
    * @param r_node a split-right node to be inserted to this tree.
    * @param stack a stack of traversed nodes.
    */
+  template <class NodeT>
   void
   Split(  //
-      NodeHeader* l_node,
-      const NodeHeader* r_node,
+      NodeT* l_node,
+      const NodeT* r_node,
       std::vector<PageID>& stack)
   {
     // install the split nodes
@@ -1482,7 +1484,7 @@ class BwTree
         entry_d->SetNext(head, rec_len);
         if (mapping_table_.CAS(stack.back(), head, entry_d)) {
           if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-            TrySMOs(entry_d, stack);
+            TrySMOs<InnerNode>(entry_d, stack);
           }
           return;
         }
@@ -1525,10 +1527,11 @@ class BwTree
    * @retval true if partial merging succeeds.
    * @retval false otherwise.
    */
+  template <class NodeT>
   auto
   TryMerge(  //
       const Delta* head,
-      NodeHeader* removed_node,
+      NodeT* removed_node,
       std::vector<PageID>& stack)  //
       -> bool
   {
@@ -1578,7 +1581,7 @@ class BwTree
         if (mapping_table_.CAS(stack.back(), sib_head, merge_d)) {
           delete_d->SetSiblingPID(stack.back());  // set a shortcut
           if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-            TrySMOs(merge_d, stack);
+            TrySMOs<NodeT>(merge_d, stack);
           }
           if constexpr (IsVarLenData<Key>()) {
             ::dbgroup::memory::Release<KeyWOPtr>(del_key);
@@ -1630,7 +1633,7 @@ class BwTree
     }
 
     if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-      TrySMOs(delete_d, stack);
+      TrySMOs<InnerNode>(delete_d, stack);
     }
     return delete_d;
   }
@@ -1638,30 +1641,36 @@ class BwTree
   /**
    * @brief Remove a root node and shrink a tree.
    *
+   * @tparam NodeT a class of a root node.
    * @param root an old root node to be removed.
    * @param old_pid the page ID of an old root node.
    * @param stack a stack of ancestor nodes.
    * @retval true if a root node is removed.
    * @return false otherwise.
    */
+  template <class NodeT>
   auto
   TryRemoveRoot(  //
-      const NodeHeader* root,
+      const NodeT* root,
       PageID old_pid,
       std::vector<PageID>& stack)  //
       -> bool
   {
-    // check a given node can be shrunk
-    if (!stack.empty() || root->GetRecordCount() > 1 || root->IsLeaf()) return false;
+    if constexpr (std::is_same_v<NodeT, LeafNode>) {
+      return false;  // a leaf root node cannot be shrunk
+    } else {
+      // check a given node can be shrunk
+      if (!stack.empty() || root->GetRecordCount() > 1) return false;
 
-    // shrink the tree by removing a useless root node
-    const auto new_pid = static_cast<const InnerNode*>(root)->GetLeftmostChild();
-    if (mapping_table_.Load<Header>(new_pid)->IsLeaf()
-        || !root_.compare_exchange_strong(old_pid, new_pid, std::memory_order_relaxed)) {
-      return false;
+      // shrink the tree by removing a useless root node
+      const auto new_pid = root->GetLeftmostChild();
+      if (mapping_table_.Load<Header>(new_pid)->IsLeaf()
+          || !root_.compare_exchange_strong(old_pid, new_pid, std::memory_order_relaxed)) {
+        return false;
+      }
+      AddToGC(root);
+      return true;
     }
-    AddToGC(root);
-    return true;
   }
 
 // disabled until updating to the latest APIs
