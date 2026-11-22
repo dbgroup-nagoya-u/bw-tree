@@ -25,7 +25,6 @@
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
-#include "bw_tree/component/fixlen/node.hpp"
 #include "bw_tree/component/varlen/node.hpp"
 
 namespace dbgroup::index::bw_tree
@@ -132,9 +131,6 @@ using Original = ::dbgroup::index::test::Original;
 template <class K, class C>
 using VarLenNode = varlen::Node<K, C>;
 
-template <class K, class C>
-using FixLenNode = fixlen::Node<K, C>;
-
 using TestTargets = ::testing::Types<        //
     Target<VarLenNode, UInt8, UInt8>,        // fixed-length keys
     Target<VarLenNode, UInt4, UInt8>,        // small keys
@@ -143,12 +139,6 @@ using TestTargets = ::testing::Types<        //
     Target<VarLenNode, Var, UInt8>,          // variable-length keys
     Target<VarLenNode, Ptr, Ptr>,            // pointer key/payload
     Target<VarLenNode, Original, Original>,  // original type key/payload
-    Target<FixLenNode, UInt8, UInt8>,        // fixed-length keys
-    Target<FixLenNode, UInt4, UInt8>,        // small keys
-    Target<FixLenNode, UInt8, UInt4>,        // small payloads
-    Target<FixLenNode, UInt4, UInt4>,        // small keys/payloads
-    Target<FixLenNode, Ptr, Ptr>,            // pointer key/payload
-    Target<FixLenNode, Original, Original>   // original type key/payload
     >;
 TYPED_TEST_SUITE(NodeFixture, TestTargets);
 

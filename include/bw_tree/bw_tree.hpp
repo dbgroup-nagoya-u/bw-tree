@@ -32,8 +32,6 @@
 
 // local sources
 #include "bw_tree/component/delta_chain.hpp"
-#include "bw_tree/component/fixlen/delta_record.hpp"
-#include "bw_tree/component/fixlen/node.hpp"
 #include "bw_tree/component/logical_ptr.hpp"
 #include "bw_tree/component/mapping_table.hpp"
 #include "bw_tree/component/record_iterator.hpp"
@@ -48,12 +46,8 @@ namespace dbgroup::index::bw_tree
  * @tparam Key a class of stored keys.
  * @tparam Payload a class of stored payloads (only fixed-length data for simplicity).
  * @tparam Comp a class for ordering keys.
- * @tparam kIsVarLen a flag for using a general node layout.
  */
-template <class Key,
-          class Payload,
-          class Comp = ::std::less<Key>,
-          bool kIsVarLen = IsVarLenData<Key>()>
+template <class Key, class Payload, class Comp = ::std::less<Key>>
 class BwTree
 {
  public:
@@ -68,14 +62,10 @@ class BwTree
   using DeltaRC = component::DeltaRC;
   using DeltaType = component::DeltaType;
   using LogicalPtr = component::LogicalPtr;
-  using NodeVarLen_t = component::varlen::Node<Key, Comp>;
-  using NodeFixLen_t = component::fixlen::Node<Key, Comp>;
-  using Node_t = std::conditional_t<kIsVarLen, NodeVarLen_t, NodeFixLen_t>;
-  using DeltaVarLen_t = component::varlen::DeltaRecord<Key, Comp>;
-  using DeltaFixLen_t = component::fixlen::DeltaRecord<Key, Comp>;
-  using Delta_t = std::conditional_t<kIsVarLen, DeltaVarLen_t, DeltaFixLen_t>;
+  using Node_t = component::varlen::Node<Key, Comp>;
+  using Delta_t = component::varlen::DeltaRecord<Key, Comp>;
   using Record = typename Delta_t::Record;
-  using RecordIterator_t = component::RecordIterator<Key, Payload, Comp, kIsVarLen>;
+  using RecordIterator_t = component::RecordIterator<Key, Payload, Comp>;
   friend RecordIterator_t;  // call sibling scan from iterators
   using MappingTable_t = component::MappingTable<Node_t, Delta_t>;
   using DC = component::DeltaChain<Delta_t>;
@@ -593,7 +583,7 @@ class BwTree
   static constexpr size_t kPtrLen = sizeof(PageID);
 
   /// the length of record metadata.
-  static constexpr size_t kMetaLen = (kIsVarLen) ? sizeof(component::varlen::Metadata) : 0;
+  static constexpr size_t kMetaLen = sizeof(component::varlen::Metadata);
 
   /// Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Node_t);
@@ -1671,9 +1661,6 @@ class BwTree
     }
   }
 
-  // cannot use optimized page layouts with variable-length data
-  static_assert(kIsVarLen || !IsVarLenData<Key>());
-
   // target keys must be trivially copyable.
   static_assert(KeyIsTriviallyCopyable());
 
@@ -1700,18 +1687,6 @@ class BwTree
   inline static thread_local std::unique_ptr<void, std::function<void(void*)>>  //
       tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};          // NOLINT
 };
-
-/*######################################################################################
- * Aliases for convenience
- *####################################################################################*/
-
-/// a Bw-tree with a general node layout.
-template <class Key, class Payload, class Comp = std::less<Key>>
-using BwTreeVarLen = BwTree<Key, Payload, Comp, !kOptimizeForFixLenData>;
-
-/// a Bw-tree with an optimized node layout for fixed-length data.
-template <class Key, class Payload, class Comp = std::less<Key>>
-using BwTreeFixLen = BwTree<Key, Payload, Comp, kOptimizeForFixLenData>;
 
 }  // namespace dbgroup::index::bw_tree
 

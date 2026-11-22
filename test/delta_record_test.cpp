@@ -27,7 +27,6 @@
 #include <dbgroup/index_fixtures/common.hpp>
 
 // local sources
-#include "bw_tree/component/fixlen/delta_record.hpp"
 #include "bw_tree/component/varlen/delta_record.hpp"
 
 namespace dbgroup::index::bw_tree
@@ -302,9 +301,6 @@ using Original = ::dbgroup::index::test::Original;
 template <class K, class C>
 using VarLenRecord = varlen::DeltaRecord<K, C>;
 
-template <class K, class C>
-using FixLenRecord = fixlen::DeltaRecord<K, C>;
-
 using TestTargets = ::testing::Types<          //
     Target<VarLenRecord, UInt8, UInt8>,        // fixed-length keys
     Target<VarLenRecord, UInt4, UInt8>,        // small keys
@@ -313,12 +309,6 @@ using TestTargets = ::testing::Types<          //
     Target<VarLenRecord, Var, UInt8>,          // variable-length keys
     Target<VarLenRecord, Ptr, Ptr>,            // pointer key/payload
     Target<VarLenRecord, Original, Original>,  // original type key/payload
-    Target<FixLenRecord, UInt8, UInt8>,        // fixed-length keys
-    Target<FixLenRecord, UInt4, UInt8>,        // small keys
-    Target<FixLenRecord, UInt8, UInt4>,        // small payloads
-    Target<FixLenRecord, UInt4, UInt4>,        // small keys/payloads
-    Target<FixLenRecord, Ptr, Ptr>,            // pointer key/payload
-    Target<FixLenRecord, Original, Original>   // original type key/payload
     >;
 TYPED_TEST_SUITE(DeltaRecordFixture, TestTargets);
 

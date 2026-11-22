@@ -23,7 +23,7 @@
 namespace dbgroup::index::bw_tree
 {
 // forward declaratoin
-template <class K, class V, class C, bool kIsVarLen>
+template <class K, class V, class C>
 class BwTree;
 
 namespace component
@@ -32,7 +32,7 @@ namespace component
  * @brief A class for representing an iterator of scan results.
  *
  */
-template <class Key, class Payload, class Comp, bool kIsVarLen>
+template <class Key, class Payload, class Comp>
 class RecordIterator
 {
  public:
@@ -41,7 +41,7 @@ class RecordIterator
    *##################################################################################*/
 
   using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
-  using BwTree_t = BwTree<Key, Payload, Comp, kIsVarLen>;
+  using BwTree_t = BwTree<Key, Payload, Comp>;
   using Node_t = typename BwTree_t::Node_t;
 
   /*####################################################################################

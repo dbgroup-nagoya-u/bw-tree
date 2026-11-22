@@ -139,9 +139,6 @@ constexpr size_t kCacheLineSize = 64;
 /// A sleep time for preventing busy loops [us].
 constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
 
-/// a flag for indicating optimized page layouts for fixed-length data.
-constexpr bool kOptimizeForFixLenData = false;
-
 }  // namespace dbgroup::index::bw_tree
 
 #endif  // BW_TREE_UTILITY_HPP
