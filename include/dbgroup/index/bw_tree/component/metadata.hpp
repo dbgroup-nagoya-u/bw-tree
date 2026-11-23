@@ -21,9 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 
-// local sources
-#include "dbgroup/index/bw_tree/component/common.hpp"
-
 namespace dbgroup::index::bw_tree::component
 {
 /**

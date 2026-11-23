@@ -108,7 +108,6 @@ class NodeFixture : public testing::Test
   {
     auto* node = new (GetPage()) LeafNode{kPageSize};
 
-    EXPECT_TRUE(node->IsLeaf());
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
     EXPECT_EQ(0, node->GetRecordCount());
     EXPECT_EQ(nullptr, node->GetNext());
@@ -125,7 +124,6 @@ class NodeFixture : public testing::Test
     constexpr size_t kLevel = 1;
     auto* node = new (GetPage()) InnerNode{kPageSize, kLeftmost, kLevel};
 
-    EXPECT_FALSE(node->IsLeaf());
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
     EXPECT_EQ(0, node->GetRecordCount());
     EXPECT_EQ(nullptr, node->GetNext());

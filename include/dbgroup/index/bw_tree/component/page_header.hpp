@@ -62,18 +62,6 @@ class PageHeader
    *##########################################################################*/
 
   /**
-   * @retval true if this is a leaf node or a delta record in the leaf level.
-   * @retval false otherwise.
-   */
-  [[nodiscard]]
-  constexpr auto
-  IsLeaf() const  //
-      -> bool
-  {
-    return level_ == 0;
-  }
-
-  /**
    * @return the level where this page is (zero for the leaf level).
    */
   [[nodiscard]]
@@ -174,7 +162,7 @@ class PageHeader
 
   /// the next page in a delta chain (delta records) or the page ID of a right sibling
   /// node (base nodes).
-  uintptr_t next_{kNullPtr};
+  uintptr_t next_{};
 };
 
 }  // namespace dbgroup::index::bw_tree::component

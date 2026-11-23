@@ -26,6 +26,9 @@
 #include <cstring>
 #include <utility>
 
+// our libraries
+#include <dbgroup/constants.hpp>
+
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
@@ -107,7 +110,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       , meta_{kHeaderLen, key_len, key_len + pay_len}
   {
     StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
-    memcpy(ShiftAddr(this, kHeaderLen + key_len), payload, pay_len);
+    std::memcpy(ShiftAddr(this, kHeaderLen + key_len), payload, pay_len);
   }
 
   /**
@@ -156,7 +159,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
     // set a sibling node
     const auto offset = kHeaderLen + low_len;
-    memcpy(ShiftAddr(this, offset), &pid, kPtrLen);
+    std::memcpy(ShiftAddr(this, offset), &pid, kPtrLen);
 
     // copy a highest key
     SetHighKey(offset + kPtrLen, r_node);
@@ -164,11 +167,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @brief Construct a new delta record for removing a node or reserving merging.
-   *
-   * A remove-node delta indicates its left sibling node, and threads that reach a
-   * removed node resume searching from the left sibling. A reserve-merge delta
-   * indicates its own node, and threads that search keys in its right sibling wait for
-   * merging by retrying the node.
    *
    * @param d_type a remove-node or reserve-merge delta.
    * @param level the level of a target node.
@@ -182,7 +180,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       : Header{level, d_type}
       , meta_{kHeaderLen, 0, kPtrLen}
   {
-    memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
+    std::memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
   }
 
   /**
@@ -319,7 +317,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     for (; cur->delta_type_ != kNotDelta; cur = cur->GetNext()) {
       ++delta_num;
     }
-
     return {cur->usage_, delta_num};
   }
 
@@ -403,8 +400,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetPayload() const  //
       -> T
   {
-    T payload{};
-    memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
+    T payload;
+    std::memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
     return payload;
   }
 
@@ -420,7 +417,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> size_t
   {
     const auto pay_len = meta_.GetPayloadLength();
-    memcpy(out, GetPayloadAddr(), pay_len);
+    std::memcpy(out, GetPayloadAddr(), pay_len);
     return pay_len;
   }
 
@@ -462,44 +459,50 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> bool
   {
     const auto& rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    return !Comp{}(key, rec_key) && !Comp{}(rec_key, key);
+    return !kLess(key, rec_key) && !kLess(rec_key, key);
   }
 
   /**
-   * @param key a target key to be compared.
-   * @param closed a flag for including the same key.
-   * @retval true if the key of this record is less than or equal to a given key.
-   * @retval false otherwise.
+   * @brief
+   *
+   * @param key
+   * @param closed
+   * @retval true
+   * @retval false
    */
   [[nodiscard]]
   auto
-  LowKeyIsLE(  //
+  Include(  //
       const Key& key,
       const bool closed) const  //
       -> bool
   {
     const auto& low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    return Comp{}(low_key, key) || (closed && !Comp{}(key, low_key));
-  }
+    if (kLess(key, low_key) || (!closed && !kLess(low_key, key))) return false;
 
-  /**
-   * @param key a target key to be compared.
-   * @param closed a flag for including the same key.
-   * @retval true if the highest key is greater than a given key.
-   * @retval false otherwise.
-   */
-  [[nodiscard]]
-  auto
-  HighKeyIsGE(  //
-      const Key& key,
-      const bool closed) const  //
-      -> bool
-  {
     const auto key_len = high_meta_.key_len;
     if (key_len == 0) return true;
 
     const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
+    return kLess(key, high_key);
+  }
+
+  /**
+   * @param key a target key to be compared.
+   * @retval true if a given key is greater than or equal to the highest key.
+   * @retval false otherwise.
+   */
+  [[nodiscard]]
+  auto
+  IsInSibling(               //
+      const Key& key) const  //
+      -> bool
+  {
+    const auto key_len = high_meta_.key_len;
+    if (key_len == 0) return false;
+
+    const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    return !kLess(key, high_key);
   }
 
   /*##########################################################################*
@@ -521,21 +524,21 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     Record cur{Key{}, this};
     if constexpr (IsVarLenData<Key>()) {
       cur.key = arr[count].key;
-      memcpy(cur.key, GetKeyAddr(meta_), meta_.key_len);
+      std::memcpy(cur.key, GetKeyAddr(meta_), meta_.key_len);
     } else {
       cur.key = GetKey();
     }
 
     // search an inserting position
     size_t i = 0;
-    for (; i < count && Comp{}(arr[i].key, cur.key); ++i) {
+    for (; i < count && kLess(arr[i].key, cur.key); ++i) {
       // skip lower keys
     }
 
     // shift upper records if needed
     if (i >= count) {  // push back a new record
       ++count;
-    } else if (Comp{}(cur.key, arr[i].key)) {  // insert a new record
+    } else if (kLess(cur.key, arr[i].key)) {  // insert a new record
       memmove(&(arr[i + 1]), &(arr[i]), sizeof(Record) * (count - i));
       ++count;
     } else {  // there is the latest record
@@ -555,6 +558,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// the length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
+  /// @brief
+  static constexpr Comp kLess{};
+
   /*##########################################################################*
    * Internal getters/setters
    *##########################################################################*/
@@ -567,7 +573,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   constexpr auto
   GetKeyAddr(                     //
       const Metadata meta) const  //
-      -> void*
+      -> const void*
   {
     return ShiftAddr(this, meta.offset);
   }
@@ -578,7 +584,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   [[nodiscard]]
   constexpr auto
   GetPayloadAddr() const  //
-      -> void*
+      -> const void*
   {
     return ShiftAddr(this, meta_.offset + meta_.key_len);
   }
@@ -607,13 +613,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /// metadata of an embedded record.
-  Metadata meta_;
+  Metadata meta_{};
 
   /// metadata of a highest key (only for index-entry/index-delete/merge deltas).
-  Metadata high_meta_;
+  Metadata high_meta_{};
 
   /// an actual data block for records.
-  std::byte data_block_[0]{};
+  std::byte data_block_[0];
 };
 
 }  // namespace dbgroup::index::bw_tree::component

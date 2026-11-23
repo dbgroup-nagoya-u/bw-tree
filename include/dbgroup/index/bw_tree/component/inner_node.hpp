@@ -23,7 +23,6 @@
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
-#include "dbgroup/index/bw_tree/component/metadata.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -46,6 +45,7 @@ class InnerNode : public NodeHeader<Key, Comp>
 
   using Base = NodeHeader<Key, Comp>;
   using Base::GetRecordKey;
+  using Base::kLess;
   using Base::meta_arr_;
   using Base::rec_num_;
 
@@ -156,9 +156,9 @@ class InnerNode : public NodeHeader<Key, Comp>
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
       const auto& index_key = GetRecordKey(meta_arr_[pos]);
 
-      if (Comp{}(key, index_key)) {  // a target key is in a left side
+      if (kLess(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (Comp{}(index_key, key)) {  // a target key is in a right side
+      } else if (kLess(index_key, key)) {  // a target key is in a right side
         begin_pos = static_cast<int64_t>(pos) + 1;
       } else {  // find an equivalent key
         begin_pos = static_cast<int64_t>(pos + static_cast<size_t>(closed));

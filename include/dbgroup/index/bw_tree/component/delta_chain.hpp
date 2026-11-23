@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <array>
-#include <utility>
 #include <vector>
 
 // local sources
@@ -68,64 +67,58 @@ class DeltaChain
       const Key& key,
       const bool closed,
       uintptr_t& out_ptr)  //
-      -> DeltaRC
+      -> ReturnCode
   {
-    auto has_smo = false;
     auto aborted = false;
-    auto merging = kNullPtr;
 
-    // traverse a delta chain
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
         case kInsert:
-        case kDelete:
-          if (delta->LowKeyIsLE(key, closed) && delta->HighKeyIsGE(key, !closed)) {
-            // this index-entry/index-delete delta directly indicates a child node
-            // (an index-delete delta has the left node that merged the removed one)
+        case kDelete: {
+          if (delta->Include(key, closed)) {
             out_ptr = reinterpret_cast<uintptr_t>(delta);
             return kRecordFound;
           }
           break;
-
-        case kRemoveNode:
+        }
+        case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
-
-        case kMerge:
-          // check whether the merged node contains a target key
-          if (delta->LowKeyIsLE(key, closed)) {
-            // check whether the node contains a target key
-            const auto* merged_node = delta->template GetPayload<const Header*>();
-            if (!has_smo && !delta->HighKeyIsGE(key, !closed)) {
-              out_ptr = merged_node->template GetNext<uintptr_t>();
-              return kKeyIsInSibling;
-            }
-
-            // a target record may be in the merged node
+        }
+        case kMerge: {
+          const auto* merged_node = delta->template GetPayload<const Header*>();
+          if (delta->IsInSibling(key)) {
+            out_ptr = merged_node->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          if (delta->Include(key, closed)) {
             out_ptr = reinterpret_cast<uintptr_t>(merged_node);
             return kReachBaseNode;
           }
-          has_smo = true;
+          break;  // a target key is in the left part
+        }
+        case kAbortMerge: {
+          aborted = true;
           break;
-
-        case kReserveMerge:
-        case kAbortMerge:
-          CheckMerging(delta, aborted, merging);
-          break;
-
-        case kNotDelta:
-          if (!has_smo && !AsNode(delta)->HighKeyIsGE(key, !closed)) {
-            // a sibling node includes a target key
-            out_ptr = merging ? merging : delta->template GetNext<uintptr_t>();
+        }
+        case kReserveMerge: {
+          if (WaitMerging(delta, key, aborted)) {
+            out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
           }
-
-          // reach a base page
+          break;
+        }
+        case kNotDelta: {
+          if (AsNode(delta)->IsInSibling(key)) {
+            out_ptr = delta->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
           out_ptr = reinterpret_cast<uintptr_t>(delta);
           return kReachBaseNode;
-
-        default:
+        }
+        default: {
           break;
+        }
       }
     }
   }
@@ -146,66 +139,60 @@ class DeltaChain
       const DeltaRecord* delta,
       const Key& key,
       uintptr_t& out_ptr)  //
-      -> DeltaRC
+      -> ReturnCode
   {
-    auto has_smo = false;
     auto aborted = false;
-    auto merging = kNullPtr;
 
-    // traverse a delta chain
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
         case kInsert:
-        case kModify:
-          // check whether a target record is inserted
+        case kModify: {
           if (delta->HasSameKey(key)) {
             out_ptr = reinterpret_cast<uintptr_t>(delta);
             return kRecordFound;
           }
           break;
-
-        case kDelete:
-          // check whether a target record is deleted
+        }
+        case kDelete: {
           if (delta->HasSameKey(key)) return kRecordNotFound;
           break;
-
-        case kRemoveNode:
+        }
+        case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
-
-        case kMerge:
-          // check whether the merged node contains a target key
-          if (delta->LowKeyIsLE(key, kClosed)) {
-            // check whether the node contains a target key
-            const auto* merged_node = delta->template GetPayload<const Header*>();
-            if (!has_smo && !delta->HighKeyIsGE(key, kOpen)) {
-              out_ptr = merged_node->template GetNext<uintptr_t>();
-              return kKeyIsInSibling;
-            }
-
-            // a target record may be in the merged node
+        }
+        case kMerge: {
+          const auto* merged_node = delta->template GetPayload<const Header*>();
+          if (delta->IsInSibling(key)) {
+            out_ptr = merged_node->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          if (delta->Include(key, kClosed)) {
             out_ptr = reinterpret_cast<uintptr_t>(merged_node);
             return kReachBaseNode;
           }
-          has_smo = true;
+          break;  // a target key is in the left part
+        }
+        case kAbortMerge: {
+          aborted = true;
           break;
-
-        case kReserveMerge:
-        case kAbortMerge:
-          CheckMerging(delta, aborted, merging);
-          break;
-
-        case kNotDelta:
-        default:
-          // check whether the node contains a target key
-          if (!has_smo && !AsNode(delta)->HighKeyIsGE(key, kOpen)) {
-            out_ptr = merging ? merging : delta->template GetNext<uintptr_t>();
+        }
+        case kReserveMerge: {
+          if (WaitMerging(delta, key, aborted)) {
+            out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
           }
-
-          // a target record may be in the base node
+          break;
+        }
+        case kNotDelta:
+        default: {
+          if (AsNode(delta)->IsInSibling(key)) {
+            out_ptr = delta->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
           out_ptr = reinterpret_cast<uintptr_t>(delta);
           return kReachBaseNode;
+        }
       }
     }
   }
@@ -225,38 +212,37 @@ class DeltaChain
       const DeltaRecord* delta,
       const Key& key,
       uintptr_t& out_ptr)  //
-      -> DeltaRC
+      -> ReturnCode
   {
-    // traverse a delta chain
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
-        case kInsert:
+        case kInsert: {
           if (delta->HasSameKey(key)) {
             out_ptr = reinterpret_cast<uintptr_t>(delta);
             return kRecordFound;
           }
           break;
-
-        case kDelete:
+        }
+        case kDelete: {
           if (delta->HasSameKey(key)) return kRecordNotFound;
           break;
-
-        case kMerge:
-          if (delta->LowKeyIsLE(key, kClosed)) {
-            // the index-entry may be in the merged node
+        }
+        case kMerge: {
+          if (delta->Include(key, kClosed)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kReachBaseNode;
           }
           break;
-
+        }
         case kReserveMerge:
-        case kAbortMerge:
+        case kAbortMerge: {
           break;  // these deltas do not have any index-entry
-
+        }
         case kNotDelta:
-        default:
+        default: {
           out_ptr = reinterpret_cast<uintptr_t>(delta);
           return kReachBaseNode;
+        }
       }
     }
   }
@@ -266,7 +252,6 @@ class DeltaChain
    *
    * @param delta the head record in a delta-chain.
    * @param key a target key to be searched.
-   * @param closed a flag for including the same key.
    * @param out_ptr an output pointer if needed.
    * @retval kReachBaseNode if this node is valid for the given key.
    * @retval kKeyIsInSibling if the target key is not in this node due to other SMOs
@@ -276,44 +261,46 @@ class DeltaChain
   Validate(  //
       const DeltaRecord* delta,
       const Key& key,
-      const bool closed,
       uintptr_t& out_ptr)  //
-      -> DeltaRC
+      -> ReturnCode
   {
     auto aborted = false;
-    auto merging = kNullPtr;
 
-    // traverse a delta chain
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
-        case kRemoveNode:
+        case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
-
-        case kMerge:
-          // check whether the node contains a target key
-          if (!delta->HighKeyIsGE(key, !closed)) {
+        }
+        case kMerge: {
+          if (delta->IsInSibling(key)) {
             const auto* merged_node = delta->template GetPayload<const Header*>();
             out_ptr = merged_node->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
           return kReachBaseNode;
-
-        case kReserveMerge:
-        case kAbortMerge:
-          CheckMerging(delta, aborted, merging);
+        }
+        case kAbortMerge: {
+          aborted = true;
           break;
-
-        case kNotDelta:
-          // check whether the node contains a target key
-          if (!AsNode(delta)->HighKeyIsGE(key, !closed)) {
-            out_ptr = merging ? merging : delta->template GetNext<uintptr_t>();
+        }
+        case kReserveMerge: {
+          if (WaitMerging(delta, key, aborted)) {
+            out_ptr = delta->template GetPayload<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          break;
+        }
+        case kNotDelta: {
+          if (AsNode(delta)->IsInSibling(key)) {
+            out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
           return kReachBaseNode;
-
-        default:
+        }
+        default: {
           break;  // do nothing
+        }
       }
     }
   }
@@ -332,17 +319,18 @@ class DeltaChain
   {
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
-        case kReserveMerge:
+        case kReserveMerge: {
           return true;
-
+        }
         case kMerge:
         case kAbortMerge:
         case kRemoveNode:
-        case kNotDelta:
+        case kNotDelta: {
           return false;
-
-        default:
+        }
+        default: {
           break;  // check the next delta record
+        }
       }
     }
   }
@@ -362,30 +350,29 @@ class DeltaChain
       std::vector<const Header*>& nodes)  //
       -> size_t
   {
-    // traverse and sort a delta chain
     size_t rec_num = 0;
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
         case kInsert:
         case kModify:
-        case kDelete:
+        case kDelete: {
           delta->AddByInsertionSortTo(arr, rec_num);
           break;
-
+        }
         case kMerge: {
           // keep the merged node and the corresponding separator key
           nodes.emplace_back(delta->template GetPayload<const Header*>());
           break;
         }
-
         case kReserveMerge:
-        case kAbortMerge:
+        case kAbortMerge: {
           break;  // these deltas do not have any record
-
+        }
         case kNotDelta:
-        default:
+        default: {
           nodes.emplace_back(delta);
           return rec_num;
+        }
       }
     }
   }
@@ -396,29 +383,21 @@ class DeltaChain
    *##########################################################################*/
 
   /**
-   * @brief Check the state of merging when reaching a reserve/abort-merge delta.
-   *
-   * A reserve-merge delta is active only if there is no merge/abort-merge delta above
-   * it (i.e., merging is in progress). Callers handle merge deltas by themselves, so
-   * this function only checks abort-merge deltas. Note that a reserve-merge delta is
-   * always installed directly on a consolidated base node, and so a delta chain has at
-   * most one reserve-merge delta.
-   *
-   * @param delta a reserve-merge or abort-merge delta.
-   * @param[in,out] aborted a flag for indicating abort-merge deltas above.
-   * @param[out] merging the page ID of a reserved node if merging is in progress.
+   * @param delta a reserve-merge delta.
+   * @param key a target key to be searched.
+   * @param aborted a flag for indicating an abort-merge delta above.
+   * @retval true if a target key is in the reserved range of an ongoing merge.
+   * @retval false otherwise.
+   * @note A reserve-merge delta is always installed on a consolidated base node.
    */
-  static void
-  CheckMerging(  //
+  static auto
+  WaitMerging(  //
       const DeltaRecord* delta,
-      bool& aborted,
-      uintptr_t& merging)
+      const Key& key,
+      const bool aborted)  //
+      -> bool
   {
-    if (delta->GetDeltaType() == kAbortMerge) {
-      aborted = true;
-    } else if (!aborted) {
-      merging = delta->template GetPayload<uintptr_t>();
-    }
+    return !aborted && AsNode(delta->GetNext())->IsInSibling(key);
   }
 
   /**

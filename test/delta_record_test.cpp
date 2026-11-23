@@ -173,14 +173,14 @@ class DeltaRecordFixture : public testing::Test
   static auto
   CreateTempRecords()
   {
-    thread_local std::array<Record, kMaxDeltaRecordNum> arr{};
+    thread_local std::array<Record, kMaxDeltaRecordNum> arr;
 
     if constexpr (IsVarLenData<Key>()) {
       thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
                ::dbgroup::memory::Release<KeyWOPtr>};
 
-      const auto* top_addr = page.get();
+      auto* top_addr = page.get();
       for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
         arr[i].key = reinterpret_cast<Key>(ShiftAddr(top_addr, i * kMaxVarDataSize));
       }
@@ -202,7 +202,6 @@ class DeltaRecordFixture : public testing::Test
     const auto& delta = CreateLeafInsertModifyDelta(type, key, payload);
     const auto& act_pay = delta->template GetPayload<Payload>();
 
-    EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(type, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
     EXPECT_TRUE(::dbgroup::index::IsEqual<PayComp>(payload, act_pay));
@@ -216,7 +215,6 @@ class DeltaRecordFixture : public testing::Test
     const auto& key = keys_[0];
     const auto& delta = CreateLeafDeleteDelta(key);
 
-    EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kDelete, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
 
@@ -234,7 +232,6 @@ class DeltaRecordFixture : public testing::Test
     const PageID dummy_pid = kNullPtr;
     const auto& delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
 
-    EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(type, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
     EXPECT_EQ(dummy_pid, delta->template GetPayload<PageID>());
@@ -248,7 +245,6 @@ class DeltaRecordFixture : public testing::Test
     constexpr size_t kLeafLevel = 0;
     DeltaPtr delta{new (GetPage()) Delta{kRemoveNode, kLeafLevel}};
 
-    EXPECT_TRUE(delta->IsLeaf());
     EXPECT_EQ(kRemoveNode, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
   }

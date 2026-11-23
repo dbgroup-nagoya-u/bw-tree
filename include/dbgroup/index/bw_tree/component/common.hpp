@@ -22,8 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
-#include <memory>
 #include <type_traits>
 
 // our libraries
@@ -36,7 +34,7 @@
 namespace dbgroup::index::bw_tree::component
 {
 /*############################################################################*
- * Internal enum and classes
+ * Internal types
  *############################################################################*/
 
 /// Alias for representing logical page IDs.
@@ -46,20 +44,11 @@ using PageID = uint64_t;
  * @brief Internal return codes for representing results of delta-chain traversal.
  *
  */
-enum DeltaRC {
+enum ReturnCode {
   kReachBaseNode = 0,
   kRecordFound,
   kRecordNotFound,
   kKeyIsInSibling,
-};
-
-/**
- * @brief A flag for distinguishing leaf/internal nodes.
- *
- */
-enum NodeType : uint16_t {
-  kLeaf = 0,
-  kInner,
 };
 
 /**
@@ -122,22 +111,6 @@ struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarg
  *############################################################################*/
 
 /**
- * @brief Shift a memory address by byte offsets.
- *
- * @param addr an original address.
- * @param offset an offset to shift.
- * @return void* a shifted address.
- */
-constexpr auto
-ShiftAddr(  //
-    const void* addr,
-    const size_t offset)  //
-    -> void*
-{
-  return static_cast<std::byte*>(const_cast<void*>(addr)) + offset;
-}
-
-/**
  * @brief Load a key from a given address.
  *
  * @tparam Key a target key class.
@@ -157,15 +130,13 @@ LoadKey(  //
 {
   if constexpr (IsVarLenData<Key>()) {
     using KeyWOPtr = std::remove_pointer_t<Key>;
-    thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-        tls_key{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize),
-                ::dbgroup::memory::Release<KeyWOPtr>};
-
-    memcpy(tls_key.get(), addr, key_len);
-    return tls_key.get();
+    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarDataSize];
+    auto* buf = static_cast<void*>(&tls_key);
+    std::memcpy(buf, addr, key_len);
+    return static_cast<Key>(buf);
   } else {
-    Key key{};
-    memcpy(std::bit_cast<void*>(&key), addr, sizeof(Key));
+    Key key;
+    std::memcpy(std::bit_cast<void*>(&key), addr, sizeof(Key));
     return key;
   }
 }
@@ -186,73 +157,9 @@ StoreKey(  //
     const size_t key_len)
 {
   if constexpr (IsVarLenData<Key>()) {
-    memcpy(addr, key, key_len);
+    std::memcpy(addr, key, key_len);
   } else {
-    memcpy(addr, std::bit_cast<const void*>(&key), key_len);
-  }
-}
-
-/**
- * @brief Parse an entry of bulkload according to key's type.
- *
- * @tparam Entry std::pair or std::tuple for containing entries.
- * @param entry a bulkload entry.
- * @retval 1st: a target key.
- * @retval 2nd: a target payload.
- * @retval 3rd: the length of a target key.
- * @retval 4th: the length of a target payload.
- */
-template <class Entry>
-constexpr auto
-ParseEntry(              //
-    const Entry& entry)  //
-    -> std::tuple<std::tuple_element_t<0, Entry>, std::tuple_element_t<1, Entry>, size_t, size_t>
-{
-  using Key = std::tuple_element_t<0, Entry>;
-  using Payload = std::tuple_element_t<1, Entry>;
-
-  constexpr auto kTupleSize = std::tuple_size_v<Entry>;
-  static_assert(2 <= kTupleSize && kTupleSize <= 4);
-
-  if constexpr (kTupleSize == 4) {
-    return entry;
-  } else if constexpr (kTupleSize == 3) {
-    const auto& [key, payload, key_len] = entry;
-    return {key, payload, key_len, sizeof(Payload)};
-  } else {
-    const auto& [key, payload] = entry;
-    return {key, payload, sizeof(Key), sizeof(Payload)};
-  }
-}
-
-/**
- * @brief Parse an entry of bulkload according to key's type.
- *
- * @tparam Entry std::pair or std::tuple for containing entries.
- * @param entry a bulkload entry.
- * @retval 1st: a target key.
- * @retval 2nd: the length of a target key.
- */
-template <class Entry>
-constexpr auto
-ParseKey(                //
-    const Entry& entry)  //
-    -> std::pair<std::tuple_element_t<0, Entry>, size_t>
-{
-  using Key = std::tuple_element_t<0, Entry>;
-
-  constexpr auto kTupleSize = std::tuple_size_v<Entry>;
-  static_assert(2 <= kTupleSize && kTupleSize <= 4);
-
-  if constexpr (kTupleSize == 4) {
-    const auto& [key, payload, key_len, pay_len] = entry;
-    return {key, key_len};
-  } else if constexpr (kTupleSize == 3) {
-    const auto& [key, payload, key_len] = entry;
-    return {key, key_len};
-  } else {
-    const auto& [key, payload] = entry;
-    return {key, sizeof(Key)};
+    std::memcpy(addr, std::bit_cast<const void*>(&key), key_len);
   }
 }
 
@@ -265,7 +172,7 @@ DeepCopy(  //
 {
   if constexpr (IsVarLenData<T>()) {
     auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(kMaxVarDataSize);
-    memcpy(ptr, obj, len);
+    std::memcpy(ptr, obj, len);
     return ptr;
   } else {
     return T{obj};

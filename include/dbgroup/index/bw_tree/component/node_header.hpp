@@ -24,9 +24,10 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <tuple>
 #include <utility>
-#include <vector>
+
+// our libraries
+#include <dbgroup/constants.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -206,26 +207,24 @@ class NodeHeader : public PageHeader<Key, Comp>
 
     const auto meta = meta_arr_[0];
     const auto& low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
-    return !Comp{}(key, low_key) && !Comp{}(low_key, key);
+    return !kLess(key, low_key) && !kLess(low_key, key);
   }
 
   /**
    * @param key a target key to be compared.
-   * @param closed a flag for including the same key.
-   * @retval true if the highest key is greater than a given key.
+   * @retval true if a given key is greater than or equal to the highest key.
    * @retval false otherwise.
    */
   [[nodiscard]]
   auto
-  HighKeyIsGE(  //
-      const Key& key,
-      const bool closed) const  //
+  IsInSibling(               //
+      const Key& key) const  //
       -> bool
   {
-    if (hk_len_ == 0) return true;
+    if (hk_len_ == 0) return false;
 
     const auto& high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
-    return Comp{}(key, high_key) || (closed && !Comp{}(high_key, key));
+    return !kLess(key, high_key);
   }
 
   /*##########################################################################*
@@ -249,7 +248,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   auto
   SearchRecord(              //
       const Key& key) const  //
-      -> std::pair<DeltaRC, size_t>
+      -> std::pair<ReturnCode, size_t>
   {
     // the leftmost record in the leftmost inner node does not have a key
     auto begin_pos = static_cast<int64_t>(level_ > 0 && leftmost_);
@@ -258,9 +257,9 @@ class NodeHeader : public PageHeader<Key, Comp>
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
       const auto& index_key = GetRecordKey(meta_arr_[pos]);
 
-      if (Comp{}(key, index_key)) {  // a target key is in a left side
+      if (kLess(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (Comp{}(index_key, key)) {  // a target key is in a right side
+      } else if (kLess(index_key, key)) {  // a target key is in a right side
         begin_pos = static_cast<int64_t>(pos) + 1;
       } else {  // find an equivalent key
         // a logically deleted record only remains as a lowest key
@@ -318,7 +317,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     const auto meta = r_node->meta_arr_[0];
     hk_len_ = meta.key_len;
-    memcpy(GetHighKeyAddr(), r_node->GetKeyAddr(meta), meta.key_len);
+    std::memcpy(GetHighKeyAddr(), r_node->GetKeyAddr(meta), meta.key_len);
     usage_ += meta.key_len;
   }
 
@@ -565,7 +564,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     const auto low_meta = right_node->meta_;
     const auto key_len = low_meta.key_len;
     const auto offset = page_size - key_len;
-    memcpy(ShiftAddr(this, offset), right_node->GetKeyAddr(low_meta), key_len);
+    std::memcpy(ShiftAddr(this, offset), right_node->GetKeyAddr(low_meta), key_len);
     high_meta_ = Metadata{offset, key_len, key_len};
     node_size_ += key_len;
   }
@@ -584,6 +583,9 @@ class NodeHeader : public PageHeader<Key, Comp>
 
   /// the length of record metadata.
   static constexpr size_t kMetaLen = sizeof(Metadata);
+
+  /// @brief
+  static constexpr Comp kLess{};
 
   /*##########################################################################*
    * Internal constructors
@@ -620,7 +622,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   constexpr auto
   GetKeyAddr(                     //
       const Metadata meta) const  //
-      -> void*
+      -> const void*
   {
     return ShiftAddr(this, meta.offset);
   }
@@ -633,7 +635,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   constexpr auto
   GetPayloadAddr(                 //
       const Metadata meta) const  //
-      -> void*
+      -> const void*
   {
     return ShiftAddr(this, meta.offset + meta.key_len);
   }
@@ -643,8 +645,19 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetHighKeyAddr() const  //
+  GetHighKeyAddr()  //
       -> void*
+  {
+    return ShiftAddr(this, page_size_ - hk_len_);
+  }
+
+  /**
+   * @return an address of a highest key.
+   */
+  [[nodiscard]]
+  constexpr auto
+  GetHighKeyAddr() const  //
+      -> const void*
   {
     return ShiftAddr(this, page_size_ - hk_len_);
   }
@@ -675,8 +688,8 @@ class NodeHeader : public PageHeader<Key, Comp>
       const Metadata meta) const  //
       -> T
   {
-    T payload{};
-    memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(meta), sizeof(T));
+    T payload;
+    std::memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(meta), sizeof(T));
     return payload;
   }
 
@@ -693,7 +706,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     hk_len_ = key_len;
     offset_ = page_size_ - key_len;
-    memcpy(GetHighKeyAddr(), key_addr, key_len);
+    std::memcpy(GetHighKeyAddr(), key_addr, key_len);
     usage_ += key_len;
   }
 
@@ -717,7 +730,8 @@ class NodeHeader : public PageHeader<Key, Comp>
     if (key_len > 0) {
       StoreKey(ShiftAddr(this, offset_), key, key_len);
     }
-    memcpy(ShiftAddr(this, offset_ + key_len), std::bit_cast<const void*>(&payload), sizeof(T));
+    std::memcpy(ShiftAddr(this, offset_ + key_len), std::bit_cast<const void*>(&payload),
+                sizeof(T));
     meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
     usage_ += kMetaLen + rec_len;
   }
@@ -798,7 +812,7 @@ class NodeHeader : public PageHeader<Key, Comp>
 
     // copy a record into the bottom of a record block
     dest->offset_ -= rec_len;
-    memcpy(ShiftAddr(dest, dest->offset_), src, rec_len);
+    std::memcpy(ShiftAddr(dest, dest->offset_), src, rec_len);
     dest->meta_arr_[dest->rec_num_++] =
         Metadata{static_cast<bool>(meta.deleted), dest->offset_, meta.key_len, rec_len};
     dest->usage_ += kMetaLen + rec_len;

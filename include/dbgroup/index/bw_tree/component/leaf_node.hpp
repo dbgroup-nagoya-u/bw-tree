@@ -27,7 +27,6 @@
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
-#include "dbgroup/index/bw_tree/component/metadata.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -72,10 +71,10 @@ class LeafNode : public NodeHeader<Key, Comp>
   constexpr explicit LeafNode(  //
       const size_t page_size,
       const bool leftmost = true,
-      [[maybe_unused]] const size_t level = kLeafLevel)
-      : Base{page_size, kLeafLevel, leftmost}
+      [[maybe_unused]] const size_t level = 0)
+      : Base{page_size, 0, leftmost}
   {
-    assert(level == kLeafLevel);
+    assert(level == 0);
   }
 
   LeafNode(const LeafNode&) = delete;
@@ -109,7 +108,7 @@ class LeafNode : public NodeHeader<Key, Comp>
   {
     const auto meta = meta_arr_[pos];
     const auto pay_len = meta.GetPayloadLength();
-    memcpy(out, GetPayloadAddr(meta), pay_len);
+    std::memcpy(out, GetPayloadAddr(meta), pay_len);
     return pay_len;
   }
 
@@ -156,18 +155,10 @@ class LeafNode : public NodeHeader<Key, Comp>
     } else {
       end_pos = rec_num_;
     }
-
     return {is_end, end_pos};
   }
 
  private:
-  /*##########################################################################*
-   * Internal constants
-   *##########################################################################*/
-
-  /// the level of leaf nodes.
-  static constexpr size_t kLeafLevel = 0;
-
   /*##########################################################################*
    * Internal utilities
    *##########################################################################*/

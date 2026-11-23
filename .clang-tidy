@@ -50,6 +50,7 @@ readability-*,
 -readability-function-cognitive-complexity,
 -readability-identifier-length,
 -readability-implicit-bool-conversion,
+-readability-redundant-member-init,
 performance-*,
 -performance-enum-size,
 -performance-no-int-to-ptr,'
