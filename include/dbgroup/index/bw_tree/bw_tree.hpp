@@ -85,7 +85,7 @@ class BwTree
 #endif
   using MappingTable = ::dbgroup::memory::MappingTable;
   using DC = component::DeltaChain<Delta, NodeHeader>;
-  using NodeGC = ::dbgroup::memory::EpochBasedGC<DeltaPage>;
+  using NodeGC = ::dbgroup::memory::EpochBasedGC<DeltaPage, MappingTable::PageIDTarget>;
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
@@ -160,26 +160,27 @@ class BwTree
       const auto pid = pids.back();
       pids.pop_back();
 
-      // release delta records
+      // removed nodes are released by GC, and so they are not reachable here
       const auto* page = mapping_table_.Load<Header>(pid);
+      assert(page->GetDeltaType() != DeltaType::kRemoveNode);
+
+      // check child nodes before releasing delta records
+      if (!page->IsLeaf()) {
+        CollectChildren(static_cast<const Delta*>(page), pids);
+      }
+
+      // release delta records
       while (page->GetDeltaType() != DeltaType::kNotDelta) {
         const auto* rec = static_cast<const Delta*>(page);
-        if (rec->GetDeltaType() == DeltaType::kInsert && !rec->IsLeaf()) {
-          pids.emplace_back(rec->template GetPayload<PageID>());  // a split-right child
-        } else if (rec->GetDeltaType() == DeltaType::kMerge) {
+        if (rec->GetDeltaType() == DeltaType::kMerge) {
           FreePage(rec->template GetPayload<void*>());
         }
         page = rec->GetNext();
         ::dbgroup::memory::Release<DeltaPage>(rec);
       }
 
-      // leave a base node in the mapping table and check its children
+      // leave a base node in the mapping table
       mapping_table_.Store(pid, page);
-      if (page->IsLeaf()) continue;
-      const auto* node = static_cast<const InnerNode*>(page);
-      for (size_t i = 0; i < node->GetRecordCount(); ++i) {
-        pids.emplace_back(node->GetChild(i));
-      }
     }
   }
 
@@ -748,7 +749,8 @@ class BwTree
    * @brief Add a given delta-chain to GC targets.
    *
    * If a given delta-chain has multiple delta records and base nodes, this function
-   * adds all of them to GC.
+   * adds all of them to GC. This function must be called after the delta-chain is
+   * replaced with a consolidated node.
    *
    * @param head the head pointer of a target delta-chain.
    */
@@ -763,9 +765,14 @@ class BwTree
       const auto* rec = static_cast<const Delta*>(garbage);
       gc_.template AddGarbage<DeltaPage>(rec);
 
-      // if the delta record is merge-delta, delete the merged sibling node
-      if (rec->GetDeltaType() == DeltaType::kMerge) {
-        gc_.AddGarbage(rec->template GetPayload<const Header*>(), page_size_);
+      switch (rec->GetDeltaType()) {
+        case DeltaType::kMerge:
+          // delete the merged sibling node
+          gc_.AddGarbage(rec->template GetPayload<const Header*>(), page_size_);
+          break;
+
+        default:
+          break;  // do nothing
       }
 
       // check the next delta record or base node
@@ -775,6 +782,46 @@ class BwTree
 
     // register a base node with GC
     gc_.AddGarbage(garbage, page_size_);
+  }
+
+  /**
+   * @brief Release a removed node and its page ID.
+   *
+   * @param pid the page ID of a removed node.
+   * @note The consolidated node under the remove-node delta is held by the merge delta
+   * in its left sibling, and so this function only releases the remove-node delta.
+   */
+  void
+  ReleaseRemovedNode(  //
+      const PageID pid)
+  {
+    const auto* remove_d = mapping_table_.Load<Delta>(pid);
+    assert(remove_d->GetDeltaType() == DeltaType::kRemoveNode);
+    gc_.template AddGarbage<DeltaPage>(remove_d);
+    mapping_table_.DeletePageID(pid, gc_);
+  }
+
+  /**
+   * @brief Install a given delta record on the head of a given node.
+   *
+   * This function is used for nodes reserved by this thread, so it does not wait for
+   * other SMOs.
+   *
+   * @param pid the page ID of a target node.
+   * @param delta a delta record to be installed.
+   * @param diff the difference in node usage.
+   */
+  void
+  InstallDelta(  //
+      const PageID pid,
+      Delta* delta,
+      const int64_t diff)
+  {
+    while (true) {
+      const auto* head = mapping_table_.Load<Delta>(pid);
+      delta->SetNext(head, diff);
+      if (mapping_table_.CAS(pid, head, delta)) return;
+    }
   }
 
 // disabled until updating to the latest APIs
@@ -832,12 +879,15 @@ class BwTree
   /**
    * @brief Search a child node of the top node in a given stack.
    *
-   * If the top node has been removed by other SMOs, this function only pops it from
-   * the stack, and so the caller must search a target node again.
+   * If the top node has been removed by other SMOs, this function resumes searching
+   * from its left sibling node. If the top node is merging its right sibling and the
+   * key is in the right sibling, this function waits for merging by retrying.
    *
    * @param key a search key.
    * @param closed a flag for indicating closed/open-interval.
    * @param stack a stack of traversed nodes.
+   * @note A logically deleted index-entry redirects this search to the left node that
+   * has merged the removed node.
    */
   void
   SearchChildNode(  //
@@ -848,24 +898,22 @@ class BwTree
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = mapping_table_.Load<Delta>(stack.back());
       switch (DC::SearchChildNode(head, key, closed, out_ptr)) {
-        case DeltaRC::kRecordFound:
-          stack.emplace_back(out_ptr);
+        case DeltaRC::kRecordFound: {
+          const auto* entry_d = reinterpret_cast<const Delta*>(out_ptr);
+          stack.emplace_back(entry_d->template GetPayload<PageID>());
           return;
+        }
 
         case DeltaRC::kKeyIsInSibling:
           // swap a current node in a stack and retry
           stack.back() = out_ptr;
           continue;
 
-        case DeltaRC::kNodeRemoved:
-          stack.pop_back();  // retry from the parent node
-          return;
-
         case DeltaRC::kReachBaseNode:
         default: {
           // search a child node in a base node
           const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
-          stack.emplace_back(node->SearchChild(key, closed));
+          stack.emplace_back(node->GetChild(node->SearchChild(key, closed)));
           return;
         }
       }
@@ -968,8 +1016,7 @@ class BwTree
    * @param key a search key.
    * @param closed a flag for indicating closed/open-interval.
    * @param stack a stack of traversed nodes.
-   * @retval the head of this logical node.
-   * @retval nullptr if the tree structure has been modified.
+   * @return the head of this logical node.
    */
   auto
   GetHead(  //
@@ -986,14 +1033,6 @@ class BwTree
           // swap a current node in a stack and retry
           stack.back() = out_ptr;
           continue;
-
-        case DeltaRC::kNodeRemoved: {
-          // retry from the parent node
-          const auto level = head->GetLevel();
-          stack.pop_back();
-          if (!SearchNode(stack, key, closed, level)) return nullptr;
-          continue;
-        }
 
         case DeltaRC::kReachBaseNode:
         default:
@@ -1037,12 +1076,6 @@ class BwTree
         case DeltaRC::kKeyIsInSibling:
           // swap a current node in a stack and retry
           stack.back() = out_ptr;
-          continue;
-
-        case DeltaRC::kNodeRemoved:
-          // retry from the parent node
-          stack.pop_back();
-          SearchNode(stack, key, kClosed);
           continue;
 
         case DeltaRC::kReachBaseNode:
@@ -1096,12 +1129,6 @@ class BwTree
           stack.back() = out_ptr;
           continue;
 
-        case DeltaRC::kNodeRemoved:
-          // retry from the parent node
-          stack.pop_back();
-          SearchNode(stack, key, kClosed);
-          continue;
-
         case DeltaRC::kReachBaseNode:
         default: {
           // search a target key in the base node
@@ -1111,66 +1138,6 @@ class BwTree
           if (rc == DeltaRC::kRecordFound && out) {
             out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
           }
-          break;
-        }
-      }
-
-      return {head, rc};
-    }
-  }
-
-  /**
-   * @brief Get the head pointer of a logical node and check keys existence.
-   *
-   * @param key a search key.
-   * @param sib_key a separator key of a right-sibling node.
-   * @param stack a stack of traversed nodes.
-   * @retval 1st: the head of this logical node.
-   * @retval 2nd: key existence.
-   */
-  auto
-  GetHeadForMerge(  //
-      const Key& key,
-      const std::optional<Key>& sib_key,
-      std::vector<PageID>& stack)  //
-      -> std::pair<const Delta*, DeltaRC>
-  {
-    for (uintptr_t out_ptr{}; true;) {
-      // check whether the node is active and has a target key
-      const auto* head = LoadValidHead(stack.back());
-      auto key_found = false;
-      auto sib_key_found = !sib_key;
-      auto rc = DC::SearchForMerge(head, key, sib_key, out_ptr, key_found, sib_key_found);
-      switch (rc) {
-        case DeltaRC::kRecordFound:
-        case DeltaRC::kAbortMerge:
-          break;
-
-        case DeltaRC::kKeyIsInSibling:
-          // swap a current node in a stack and retry
-          stack.back() = out_ptr;
-          continue;
-
-        case DeltaRC::kNodeRemoved:
-          rc = DeltaRC::kAbortMerge;
-          break;
-
-        case DeltaRC::kReachBaseNode:
-        default: {
-          const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
-          if (!key_found) {
-            if (node->SearchRecord(key).first == DeltaRC::kRecordFound) {
-              key_found = true;
-            }
-          }
-          if (!sib_key_found) {
-            if (node->SearchRecord(*sib_key).first != DeltaRC::kRecordFound) {
-              rc = DeltaRC::kAbortMerge;
-              break;
-            }
-            sib_key_found = true;
-          }
-          rc = (key_found && sib_key_found) ? DeltaRC::kRecordFound : DeltaRC::kAbortMerge;
           break;
         }
       }
@@ -1294,6 +1261,7 @@ class BwTree
     // recheck other threads have modified this delta chain
     const auto pid = stack.back();
     if (head != mapping_table_.Load<Delta>(pid)) return;
+    if (DC::IsReserved(head)) return;  // the merging thread will consolidate this node
 
     // prepare a consolidated node
     switch (TryConsolidate(head, new_node, r_node)) {
@@ -1303,11 +1271,9 @@ class BwTree
         break;
 
       case kTryMerge:
-        if (!TryMerge(head, new_node, stack)) {
-          FreePage(new_node);
-          return;
-        }
-        break;
+        // install a consolidated node with merging its right sibling if possible
+        TryMerge(head, new_node, stack);
+        return;
 
       case kConsolidate:
       default:
@@ -1354,7 +1320,7 @@ class BwTree
     Consolidate(new_node, r_node, nodes, records, rec_num, do_split);
 
     if (do_split) return kTrySplit;
-    // merging small nodes is disabled until index entries are deleted logically
+    if (usage < min_node_size_ && new_node->GetHighKeyLen() > 0) return kTryMerge;
     return kConsolidate;
   }
 
@@ -1397,17 +1363,26 @@ class BwTree
     new_node = node_t;
     r_node = r_node_t;
 
-    // perform merge-sort to consolidate a node
+    // copy the lowest key (a null key for leftmost inner nodes) even if deleted
+    size_t i = 0;
     size_t j = 0;
-    for (int64_t k = nodes.size() - 1; k >= 0; --k) {
+    if (!low_node->IsLeftmost()) {
+      assert(low_node->GetRecordCount() > 0);
+      if (j < new_rec_num && !Comp{}(low_node->GetKey(0), arr[j].key)) {
+        NodeT::CopyLowestKeyFromDelta(node_t, arr[j++].ptr);
+      } else {
+        NodeT::CopyLowestKeyFromBase(node_t, low_node);
+      }
+      ++i;
+    } else if (!low_node->IsLeaf()) {
+      NodeT::CopyLowestKeyFromBase(node_t, low_node);
+      ++i;
+    }
+
+    // perform merge-sort to consolidate a node (deleted records are removed)
+    for (int64_t k = nodes.size() - 1; k >= 0; --k, i = 0) {
       const auto* node = static_cast<const NodeT*>(nodes[k]);
       const auto node_rec_num = node->GetRecordCount();
-
-      // check a null key for inner nodes
-      size_t i = 0;
-      if (!node->IsLeaf() && node->IsLeftmost()) {
-        NodeT::CopyRecordFrom(node_t, node, i++, r_node_t);
-      }
       for (; i < node_rec_num; ++i) {
         // copy new records
         const auto& node_key = node->GetKey(i);
@@ -1478,7 +1453,6 @@ class BwTree
       // insert the delta record into a parent node
       while (true) {
         const auto* head = GetHead(key, kClosed, stack);
-        if (!head) break;  // the tree structure has modified, so retry
 
         // try to insert the index-entry delta record
         entry_d->SetNext(head, rec_len);
@@ -1519,157 +1493,239 @@ class BwTree
   }
 
   /**
-   * @brief
+   * @brief Try merging the right sibling of a given node.
    *
-   * @param head the head pointer of a target node.
-   * @param removed_node a removed (i.e., merged) node.
+   * @tparam NodeT a class of target nodes.
+   * @param head the head of the left node.
+   * @param l_node a consolidated left node.
    * @param stack a stack of traversed nodes.
-   * @retval true if partial merging succeeds.
-   * @retval false otherwise.
    */
   template <class NodeT>
-  auto
+  void
   TryMerge(  //
       const Delta* head,
-      NodeT* removed_node,
-      std::vector<PageID>& stack)  //
-      -> bool
+      NodeT* l_node,
+      std::vector<PageID>& stack)
   {
-    // insert a remove-node delta to prevent other threads from modifying this node
-    auto* remove_d = new (GetRecPage(Delta::GetDeltaSize()))
-        Delta{DeltaType::kRemoveNode, removed_node->GetLevel()};
-    const auto rem_pid = stack.back();
-    if (!mapping_table_.CASStrong(rem_pid, head, remove_d)) {
+    // check the right sibling node can be merged
+    const auto l_pid = stack.back();
+    const auto r_pid = l_node->template GetNext<PageID>();
+    const auto* r_head = mapping_table_.Load<Delta>(r_pid);
+    NodeT* sib_node = nullptr;
+    if (r_head->GetDeltaType() != DeltaType::kRemoveNode && !DC::IsReserved(r_head)
+        && l_node->GetUsage() + r_head->GetUsage() <= max_merged_size_) {
+      NodeT* no_split = nullptr;  // the sibling node is sufficiently small
+      [[maybe_unused]] const auto rc = TryConsolidate(r_head, sib_node, no_split);
+      assert(rc != kTrySplit);
+    }
+
+    if (sib_node == nullptr) {
+      // merging is impossible, so only install the consolidated node
+      if (!mapping_table_.CASStrong(l_pid, head, l_node)) {
+        FreePage(l_node);
+        return;
+      }
+      AddToGC(head);
+      return;
+    }
+
+    // install the consolidated left node with reserving merging
+    const auto level = l_node->GetLevel();
+    const auto diff = static_cast<int64_t>(sib_node->GetNodeDiff());
+    auto* reserve_d =
+        new (GetRecPage(Delta::GetDeltaSize())) Delta{DeltaType::kReserveMerge, level, l_pid};
+    reserve_d->SetNext(l_node, diff);
+    if (!mapping_table_.CASStrong(l_pid, head, reserve_d)) {
+      FreePage(l_node);
+      FreePage(sib_node);
+      ReleaseRecPage(reserve_d);
+      return;
+    }
+    AddToGC(head);
+
+    // prevent other threads from modifying the right sibling
+    auto* remove_d =
+        new (GetRecPage(Delta::GetDeltaSize())) Delta{DeltaType::kRemoveNode, level, l_pid};
+    remove_d->SetNext(sib_node, 0);
+    if (!mapping_table_.CASStrong(r_pid, r_head, remove_d)) {
+      FreePage(sib_node);
       ReleaseRecPage(remove_d);
-      return false;
+      AbortMerge<NodeT>(diff, stack);
+      return;
     }
-    stack.pop_back();  // remove the child node
+    AddToGC(r_head);
 
-    // remove the index entry before merging
-    const auto del_key_len = removed_node->GetLowKeyLen();
-    const auto& del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), del_key_len);
-    auto* delete_d = TryDeleteIndexEntry(removed_node, del_key, del_key_len, stack);
-    if (!delete_d) {
-      // check this tree should be shrunk
-      if (!TryRemoveRoot(removed_node, rem_pid, stack)) {
-        // merging has failed, but consolidation succeeds
-        mapping_table_.Store(rem_pid, removed_node);
-        AddToGC(remove_d);
-      }
-      if constexpr (IsVarLenData<Key>()) {
-        ::dbgroup::memory::Release<KeyWOPtr>(del_key);
-      }
-      return true;
+    // delete the index-entry before merging
+    auto l_stack = stack;  // keep the stack for the left node
+    const auto del_key_len = sib_node->GetLowKeyLen();
+    const auto& del_key = component::DeepCopy<Key>(sib_node->GetLowKey(), del_key_len);
+    stack.pop_back();  // remove the left node to modify its parent node
+    const auto deleted = TryDeleteIndexEntry(sib_node, r_pid, l_pid, del_key, stack);
+    if constexpr (IsVarLenData<Key>()) {
+      ::dbgroup::memory::Release<KeyWOPtr>(del_key);
     }
 
-    // insert a merge delta into the left sibling node
-    const auto rem_uintptr = reinterpret_cast<uintptr_t>(removed_node);
-    auto* merge_d = new (GetRecPage(Delta::GetDeltaSize(removed_node)))
-        Delta{DeltaType::kMerge, removed_node, rem_uintptr};
-    const auto diff = removed_node->GetNodeDiff();
-    const auto level = removed_node->GetLevel();
-    while (true) {
-      // search the left sibling node (i.e., a node whose highest key is `del_key`)
-      if (!SearchNode(stack, del_key, kOpen, level)) continue;
+    if (!deleted) {
+      // restore the right sibling and abort merging
+      mapping_table_.Store(r_pid, sib_node);
+      gc_.template AddGarbage<DeltaPage>(remove_d);
+      AbortMerge<NodeT>(diff, l_stack);
+      return;
+    }
 
-      while (true) {  // continue until insertion succeeds
-        const auto* sib_head = GetHead(del_key, kOpen, stack);
-        if (!sib_head) break;  // retry from searching the left sibling node
+    // the parent redirects searches to the left node, so release the right sibling
+    ReleaseRemovedNode(r_pid);
 
-        // try to insert the merge-delta record
-        merge_d->SetNext(sib_head, diff);
-        if (mapping_table_.CAS(stack.back(), sib_head, merge_d)) {
-          delete_d->SetSiblingPID(stack.back());  // set a shortcut
-          if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-            TrySMOs<NodeT>(merge_d, stack);
-          }
-          if constexpr (IsVarLenData<Key>()) {
-            ::dbgroup::memory::Release<KeyWOPtr>(del_key);
-          }
-          return true;
-        }
-      }
+    // complete merging (the usage of the sibling node has been already added)
+    auto* merge_d = new (GetRecPage(Delta::GetDeltaSize(sib_node)))
+        Delta{DeltaType::kMerge, sib_node, reinterpret_cast<uintptr_t>(sib_node)};
+    InstallDelta(l_pid, merge_d, 0);
+    if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+      TrySMOs<NodeT>(merge_d, l_stack);
     }
   }
 
   /**
-   * @brief Complete partial merging by deleting index-entry from this tree.
+   * @brief Abort merging by installing an abort-merge delta into a reserved node.
+   *
+   * @tparam NodeT a class of target nodes.
+   * @param diff the usage of the right sibling added by the reserve-merge delta.
+   * @param stack a stack of traversed nodes whose top is the reserved node.
+   */
+  template <class NodeT>
+  void
+  AbortMerge(  //
+      const int64_t diff,
+      std::vector<PageID>& stack)
+  {
+    const auto pid = stack.back();
+    const auto level = mapping_table_.Load<Header>(pid)->GetLevel();
+    auto* abort_d = new (GetRecPage(Delta::GetDeltaSize())) Delta{DeltaType::kAbortMerge, level};
+    InstallDelta(pid, abort_d, -diff);
+    if (abort_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+      TrySMOs<NodeT>(abort_d, stack);
+    }
+  }
+
+  /**
+   * @brief Delete the index-entry of a removed node from its parent logically.
    *
    * @param removed_node a consolidated node to be removed.
-   * @param del_key a lowest key of a removed node.
-   * @param del_key_len the length of the lowest key.
-   * @param stack a copied stack of traversed nodes.
-   * @retval the delete-delta record if successful.
-   * @retval nullptr otherwise.
+   * @param removed_pid the page ID of the removed node.
+   * @param merged_pid the page ID of the left node that merges the removed node.
+   * @param del_key the lowest key of the removed node.
+   * @param stack a stack of traversed nodes.
+   * @retval true if the index-entry is deleted.
+   * @retval false if the parent does not have the index-entry or it is the lowest key
+   * of the parent (i.e., the removed node is leftmost in its parent).
    */
   auto
   TryDeleteIndexEntry(  //
       const NodeHeader* removed_node,
+      const PageID removed_pid,
+      const PageID merged_pid,
       const Key& del_key,
-      const size_t del_key_len,
-      std::vector<PageID> stack)  //
-      -> Delta*
-  {
-    // check a current node can be merged
-    if (stack.empty()) return nullptr;     // a root node cannot be merged
-    if (del_key_len == 0) return nullptr;  // the leftmost nodes cannot be merged
-
-    // insert the delta record into a parent node
-    auto* delete_d = new (GetRecPage(Delta::GetDeltaSize(removed_node))) Delta{removed_node};
-    const auto rec_len = delete_d->GetKeyLength() + kPtrLen + kMetaLen;
-    const auto& sib_key = removed_node->GetHighKey();
-    while (true) {
-      // check the removed node is not leftmost in its parent node
-      auto [head, rc] = GetHeadForMerge(del_key, sib_key, stack);
-      if (rc == DeltaRC::kAbortMerge) {
-        // the leftmost nodes cannot be merged
-        ReleaseRecPage(delete_d);
-        return nullptr;
-      }
-
-      // try to insert the index-delete delta record
-      delete_d->SetNext(head, -rec_len);
-      if (mapping_table_.CAS(stack.back(), head, delete_d)) break;
-    }
-
-    if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-      TrySMOs<InnerNode>(delete_d, stack);
-    }
-    return delete_d;
-  }
-
-  /**
-   * @brief Remove a root node and shrink a tree.
-   *
-   * @tparam NodeT a class of a root node.
-   * @param root an old root node to be removed.
-   * @param old_pid the page ID of an old root node.
-   * @param stack a stack of ancestor nodes.
-   * @retval true if a root node is removed.
-   * @return false otherwise.
-   */
-  template <class NodeT>
-  auto
-  TryRemoveRoot(  //
-      const NodeT* root,
-      PageID old_pid,
       std::vector<PageID>& stack)  //
       -> bool
   {
-    if constexpr (std::is_same_v<NodeT, LeafNode>) {
-      return false;  // a leaf root node cannot be shrunk
-    } else {
-      // check a given node can be shrunk
-      if (!stack.empty() || root->GetRecordCount() > 1) return false;
+    auto* delete_d = new (GetRecPage(Delta::GetDeltaSize(removed_node)))
+        Delta{DeltaType::kDelete, removed_node, merged_pid};
+    const auto rec_len = static_cast<int64_t>(delete_d->GetKeyLength() + kPtrLen + kMetaLen);
+    const auto level = removed_node->GetLevel() + 1;
+    while (SearchNode(stack, del_key, kClosed, level)) {
+      const auto* head = GetHead(del_key, kClosed, stack);
 
-      // shrink the tree by removing a useless root node
-      const auto new_pid = root->GetLeftmostChild();
-      if (mapping_table_.Load<Header>(new_pid)->IsLeaf()
-          || !root_.compare_exchange_strong(old_pid, new_pid, std::memory_order_relaxed)) {
-        return false;
+      // check the parent has a live index-entry for the removed node
+      if (!HasIndexEntry(head, del_key, removed_pid)) break;
+
+      // try to insert the index-delete delta record
+      delete_d->SetNext(head, -rec_len);
+      if (mapping_table_.CAS(stack.back(), head, delete_d)) {
+        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+          TrySMOs<InnerNode>(delete_d, stack);
+        }
+        return true;
       }
-      AddToGC(root);
-      return true;
+    }
+
+    ReleaseRecPage(delete_d);
+    return false;
+  }
+
+  /**
+   * @param head the head of a valid parent node.
+   * @param key a separator key to be searched.
+   * @param child the page ID of a child node.
+   * @retval true if the parent has a live and deletable index-entry for the child.
+   * @retval false otherwise.
+   */
+  auto
+  HasIndexEntry(  //
+      const Delta* head,
+      const Key& key,
+      const PageID child) const  //
+      -> bool
+  {
+    uintptr_t out_ptr{};
+    switch (DC::SearchIndexEntry(head, key, out_ptr)) {
+      case DeltaRC::kRecordFound:
+        return reinterpret_cast<const Delta*>(out_ptr)->template GetPayload<PageID>() == child;
+
+      case DeltaRC::kReachBaseNode: {
+        // the lowest key of a node cannot be deleted
+        const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
+        const auto [rc, pos] = node->SearchRecord(key);
+        return rc == DeltaRC::kRecordFound && (pos > 0 || node->IsLeftmost())
+               && node->GetChild(pos) == child;
+      }
+
+      case DeltaRC::kRecordNotFound:
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * @brief Collect the child nodes of a given inner node.
+   *
+   * @param head the head of a delta chain in an inner node.
+   * @param[out] pids a container for storing the page IDs of child nodes.
+   * @note Logically deleted index-entries hide removed nodes, which have been already
+   * released by GC.
+   */
+  void
+  CollectChildren(  //
+      const Delta* head,
+      std::vector<PageID>& pids) const
+  {
+    // check index-entry delta records
+    std::vector<const Header*> nodes{};
+    auto&& records = CreateTempRecords();
+    const auto rec_num = DC::Sort(head, records, nodes);
+    for (size_t j = 0; j < rec_num; ++j) {
+      const auto* rec = records[j].ptr;
+      if (rec->GetDeltaType() == DeltaType::kInsert) {
+        pids.emplace_back(rec->template GetPayload<PageID>());
+      }
+    }
+
+    // check index-entries in base nodes if they are not updated by delta records
+    for (const auto* page : nodes) {
+      const auto* node = static_cast<const InnerNode*>(page);
+      size_t i = 0;
+      if (node->IsLeftmost()) {
+        pids.emplace_back(node->GetChild(i++));  // the leftmost child does not have a key
+      }
+      for (; i < node->GetRecordCount(); ++i) {
+        const auto& key = node->GetKey(i);
+        auto updated = false;
+        for (size_t j = 0; j < rec_num && !updated; ++j) {
+          updated = !Comp{}(key, records[j].key) && !Comp{}(records[j].key, key);
+        }
+        if (!updated) {
+          pids.emplace_back(node->GetChild(i));
+        }
+      }
     }
   }
 
@@ -1775,6 +1831,9 @@ class BwTree
     if (threshold == 0 || kMaxDeltaRecordNum < threshold) {
       throw std::invalid_argument{"The threshold of delta records is out of range."};
     }
+    if (page_size - NodeHeader::kHeaderLen < GetMaxMergedSize(page_size)) {
+      throw std::invalid_argument{"The maximum size of merged nodes is too large."};
+    }
     return static_cast<uint32_t>(page_size);
   }
 
@@ -1800,6 +1859,9 @@ class BwTree
 
   /// the size threshold for invoking a merge-operation.
   const size_t min_node_size_{GetMinNodeSize(page_size_)};
+
+  /// the maximum byte usage of merged nodes (without a header).
+  const size_t max_merged_size_{GetMaxMergedSize(page_size_)};
 
   /// the maximum byte usage of nodes (without a header) for invoking a split-operation.
   const size_t max_usage_{page_size_ - NodeHeader::kHeaderLen};

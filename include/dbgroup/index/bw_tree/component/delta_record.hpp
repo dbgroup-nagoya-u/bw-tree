@@ -20,16 +20,11 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <thread>
 #include <utility>
-
-// our libraries
-#include <dbgroup/lock/utility.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -136,18 +131,21 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @brief Construct a new delta record for insert-entry/merging a node.
+   * @brief Construct a new delta record for insert-entry/delete-entry/merging a node.
    *
-   * @param d_type an insert-entry or merge delta.
-   * @param r_node a split/merged right node.
-   * @param r_pid the page ID of a split/merged right node.
+   * @param d_type an insert-entry, delete-entry, or merge delta.
+   * @param r_node a split/removed/merged right node.
+   * @param pid the page ID of a split right node, the page ID of the left node that
+   * merges a removed node, or the address of a merged node for merge deltas.
    * @note The page of this record must have `GetDeltaSize(r_node)` bytes.
+   * @note An index-delete delta keeps the page ID of the left (merging) node so that
+   * searches for the removed range are directly redirected to the left node.
    */
   DeltaRecord(  //
       const DeltaType d_type,
       const Node* r_node,
-      const PageID r_pid)
-      : Header{r_node->GetLevel() + static_cast<size_t>(d_type == kInsert), d_type}
+      const PageID pid)
+      : Header{r_node->GetLevel() + static_cast<size_t>(d_type != kMerge), d_type}
   {
     // copy a lowest key
     const auto low_len = r_node->GetLowKeyLen();
@@ -158,50 +156,46 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
     // set a sibling node
     const auto offset = kHeaderLen + low_len;
-    memcpy(ShiftAddr(this, offset), &r_pid, kPtrLen);
+    memcpy(ShiftAddr(this, offset), &pid, kPtrLen);
 
     // copy a highest key
     SetHighKey(offset + kPtrLen, r_node);
   }
 
   /**
-   * @brief Construct a new delta record for deleting an index-entry.
+   * @brief Construct a new delta record for removing a node or reserving merging.
    *
-   * @param removed_node a removed node.
-   * @note The page of this record must have `GetDeltaSize(removed_node)` bytes.
-   */
-  explicit DeltaRecord(  //
-      const Node* removed_node)
-      : Header{removed_node->GetLevel() + 1, kDelete}
-  {
-    // copy a lowest key (a sibling page ID is aligned for atomic updates)
-    const auto low_len = removed_node->GetLowKeyLen();
-    auto offset = ((kHeaderLen + kWordAlign + low_len) & ~kWordAlign) - low_len;
-    meta_ = Metadata{offset, low_len, low_len + kPtrLen};
-    if (low_len > 0) {
-      StoreKey(ShiftAddr(this, offset), removed_node->GetLowKey(), low_len);
-    }
-
-    // set a sibling node
-    offset += low_len;
-    auto* payload = reinterpret_cast<std::atomic<PageID>*>(ShiftAddr(this, offset));
-    payload->store(kNullPtr, std::memory_order_relaxed);
-
-    // copy a highest key
-    SetHighKey(offset + kPtrLen, removed_node);
-  }
-
-  /**
-   * @brief Construct a new delta record for removing a node.
+   * A remove-node delta indicates its left sibling node, and threads that reach a
+   * removed node resume searching from the left sibling. A reserve-merge delta
+   * indicates its own node, and threads that search keys in its right sibling wait for
+   * merging by retrying the node.
    *
-   * @param d_type a remove-node delta.
-   * @param level the level of a removed node.
+   * @param d_type a remove-node or reserve-merge delta.
+   * @param level the level of a target node.
+   * @param l_pid the page ID of the left sibling (i.e., merging) node.
    * @note The page of this record must have `GetDeltaSize()` bytes.
    */
   DeltaRecord(  //
-      [[maybe_unused]] const DeltaType d_type,
+      const DeltaType d_type,
+      const size_t level,
+      const PageID l_pid)
+      : Header{level, d_type}
+      , meta_{kHeaderLen, 0, kPtrLen}
+  {
+    memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
+  }
+
+  /**
+   * @brief Construct a new delta record for aborting merging.
+   *
+   * @param d_type an abort-merge delta.
+   * @param level the level of a target node.
+   * @note The page of this record must have `GetDeltaSize()` bytes.
+   */
+  DeltaRecord(  //
+      const DeltaType d_type,
       const size_t level)
-      : Header{level, kRemoveNode}
+      : Header{level, d_type}
   {
   }
 
@@ -246,18 +240,18 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Node* node)  //
       -> size_t
   {
-    return kHeaderLen + kWordAlign + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
+    return kHeaderLen + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
   }
 
   /**
-   * @return the size of a remove-node delta record.
+   * @return the size of a remove-node/reserve-merge/abort-merge delta record.
    */
   [[nodiscard]]
   static constexpr auto
   GetDeltaSize()  //
       -> size_t
   {
-    return kHeaderLen;
+    return kHeaderLen + kPtrLen;
   }
 
   /**
@@ -273,7 +267,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
     constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarDataSize : sizeof(Payload);
     constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
-    constexpr auto kIndexLen = kHeaderLen + kWordAlign + 2 * kKeyLen + kPtrLen;
+    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + kPtrLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
   }
 
@@ -452,39 +446,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     return GetKeyAddr(meta_);
   }
 
-  /**
-   * @return a payload in this record.
-   */
-  [[nodiscard]]
-  auto
-  GetPayloadAtomically() const  //
-      -> uintptr_t
-  {
-    const auto* payload_addr = reinterpret_cast<std::atomic_uintptr_t*>(GetPayloadAddr());
-    while (true) {
-      for (size_t i = 1; true; ++i) {
-        const auto payload = payload_addr->load(std::memory_order_relaxed);
-        if (payload != kNullPtr) return payload;
-        if (i >= kRetryNum) break;
-        CPP_UTILITY_SPINLOCK_HINT
-      }
-      std::this_thread::sleep_for(kShortSleep);
-    }
-  }
-
-  /**
-   * @brief Set a merged-left child node to complete deleting an index-entry.
-   *
-   * @param left_pid the page ID of a merged-left child node.
-   */
-  void
-  SetSiblingPID(  //
-      const PageID left_pid)
-  {
-    auto* payload = reinterpret_cast<std::atomic<PageID>*>(GetPayloadAddr());
-    payload->store(left_pid, std::memory_order_relaxed);
-  }
-
   /*##########################################################################*
    * Public utilities for comparing keys
    *##########################################################################*/
@@ -648,7 +609,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// metadata of an embedded record.
   Metadata meta_;
 
-  /// metadata of a highest key (only for index-entry/merge/index-delete deltas).
+  /// metadata of a highest key (only for index-entry/index-delete/merge deltas).
   Metadata high_meta_;
 
   /// an actual data block for records.

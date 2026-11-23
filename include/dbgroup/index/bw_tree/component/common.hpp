@@ -50,9 +50,7 @@ enum DeltaRC {
   kReachBaseNode = 0,
   kRecordFound,
   kRecordNotFound,
-  kNodeRemoved,
   kKeyIsInSibling,
-  kAbortMerge,
 };
 
 /**
@@ -75,6 +73,8 @@ enum DeltaType : uint16_t {
   kDelete,
   kRemoveNode,
   kMerge,
+  kReserveMerge,
+  kAbortMerge,
 };
 
 /**
@@ -95,9 +95,6 @@ enum KeyBufID : size_t {
 /*############################################################################*
  * Internal constants
  *############################################################################*/
-
-/// bits for word alignments.
-constexpr size_t kWordAlign = kWordSize - 1;
 
 /// bits for cache line alignments.
 constexpr size_t kCacheAlign = kCacheLineSize - 1;

@@ -323,10 +323,51 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @brief Copy a record from a base node.
+   * @brief Copy the lowest record of a base node as the lowest key of a new node.
    *
-   * A logically deleted record is copied only if it becomes the lowest key of a
-   * non-leftmost node.
+   * The lowest key of a non-leftmost node must remain even if it has been logically
+   * deleted, so this function copies the record as is.
+   *
+   * @param node an empty target base node.
+   * @param orig_node an original base node.
+   */
+  static void
+  CopyLowestKeyFromBase(  //
+      NodeHeader* node,
+      const NodeHeader* orig_node)
+  {
+    const auto meta = orig_node->meta_arr_[0];
+    CopyLowestKey(node, orig_node->GetKeyAddr(meta), meta);
+  }
+
+  /**
+   * @brief Copy a delta record as the lowest key of a new node.
+   *
+   * The lowest key of a non-leftmost node must remain even if it has been logically
+   * deleted, so a delete-delta record is copied as a logically deleted record.
+   *
+   * @tparam DeltaT a class of delta records.
+   * @param node an empty target base node.
+   * @param rec an original delta record.
+   */
+  template <class DeltaT>
+  static void
+  CopyLowestKeyFromDelta(  //
+      NodeHeader* node,
+      const DeltaT* rec)
+  {
+    auto meta = rec->GetRecordMeta();
+    if (rec->GetDeltaType() == kDelete) {
+      constexpr bool kDeleted = true;
+      meta = Metadata{kDeleted, 0, meta.key_len, meta.key_len};
+    }
+    CopyLowestKey(node, rec->GetRecordAddr(), meta);
+  }
+
+  /**
+   * @brief Copy a live record from a base node.
+   *
+   * A logically deleted record is physically removed (i.e., not copied).
    *
    * @tparam NodeT a class of nodes.
    * @param node a target base node.
@@ -343,18 +384,14 @@ class NodeHeader : public PageHeader<Key, Comp>
       NodeT*& r_node)
   {
     const auto meta = orig_node->meta_arr_[pos];
-    if (meta.deleted) {
-      CopyDeletedKey(node, orig_node->GetKeyAddr(meta), meta.key_len, r_node);
-      return;
-    }
+    if (meta.deleted) return;
     CopyRecord(node, orig_node->GetKeyAddr(meta), meta, r_node);
   }
 
   /**
-   * @brief Copy a record from a delta record.
+   * @brief Copy a live record from a delta record.
    *
-   * A delete-delta record is copied as a logically deleted record only if it becomes
-   * the lowest key of a non-leftmost node.
+   * A delete-delta record is physically removed (i.e., not copied).
    *
    * @tparam NodeT a class of nodes.
    * @tparam DeltaT a class of delta records.
@@ -369,14 +406,10 @@ class NodeHeader : public PageHeader<Key, Comp>
       const DeltaT* rec,
       NodeT*& r_node)
   {
-    const auto meta = rec->GetRecordMeta();
-    if (rec->GetDeltaType() == kDelete) {
-      CopyDeletedKey(node, rec->GetRecordAddr(), meta.key_len, r_node);
-      return;
-    }
+    if (rec->GetDeltaType() == kDelete) return;
 
     // the target record is insert/modify delta
-    CopyRecord(node, rec->GetRecordAddr(), meta, r_node);
+    CopyRecord(node, rec->GetRecordAddr(), rec->GetRecordMeta(), r_node);
   }
 
 // disabled until updating to the latest page layout
@@ -717,34 +750,28 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @brief Copy a deleted key as a lowest key if needed.
+   * @brief Copy a record into an empty node as its lowest key.
    *
-   * If a given node is not leftmost and does not have any record yet, a deleted key
-   * must remain as its lowest key. Otherwise, this function does nothing.
-   *
-   * @tparam NodeT a class of nodes.
-   * @param node a target base node.
-   * @param key_addr the address of a deleted key.
-   * @param key_len the length of a deleted key.
-   * @param r_node a split-right node for switching.
+   * @param node an empty target base node.
+   * @param src the address of a source record.
+   * @param meta metadata of a source record.
    */
-  template <class NodeT>
   static void
-  CopyDeletedKey(  //
-      NodeT*& node,
-      const void* key_addr,
-      const size_t key_len,
-      NodeT*& r_node)
+  CopyLowestKey(  //
+      NodeHeader* node,
+      const void* src,
+      const Metadata meta)
   {
-    const NodeHeader* dest = node;
-    if (dest->leftmost_ || dest->rec_num_ > 0) return;
-
-    constexpr bool kDeleted = true;
-    CopyRecord(node, key_addr, Metadata{kDeleted, 0, key_len, key_len}, r_node);
+    assert(node->rec_num_ == 0);
+    NodeHeader* no_split = nullptr;
+    CopyRecord(node, src, meta, no_split);
   }
 
   /**
    * @brief Copy a record into a given node.
+   *
+   * If a split-right node is given and the current node is more than half full, this
+   * function switches to the split-right node before copying the record.
    *
    * @tparam NodeT a class of nodes.
    * @param node a target base node.
@@ -761,20 +788,20 @@ class NodeHeader : public PageHeader<Key, Comp>
       NodeT*& r_node)
   {
     const auto rec_len = meta.rec_len;
+    NodeHeader* dest = node;
+    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderLen) / 2) {
+      // switch to the split-right node
+      node = r_node;
+      r_node = nullptr;
+      dest = node;
+    }
 
     // copy a record into the bottom of a record block
-    NodeHeader* dest = node;
     dest->offset_ -= rec_len;
     memcpy(ShiftAddr(dest, dest->offset_), src, rec_len);
     dest->meta_arr_[dest->rec_num_++] =
         Metadata{static_cast<bool>(meta.deleted), dest->offset_, meta.key_len, rec_len};
     dest->usage_ += kMetaLen + rec_len;
-
-    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderLen) / 2) {
-      // switch to the split-right node
-      node = r_node;
-      r_node = nullptr;
-    }
   }
 };
 

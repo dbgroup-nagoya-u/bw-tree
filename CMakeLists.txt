@@ -46,6 +46,12 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   )
 
   set(
+    BW_TREE_MAX_MERGED_SIZE
+    "(page_size / 2)" CACHE STRING
+    "Merging a node with its right sibling only if their total size does not exceed this threshold (an expression of page_size)."
+  )
+
+  set(
     BW_TREE_MAX_VARIABLE_DATA_SIZE
     "128" CACHE STRING
     "The expected maximum size of a variable-length data."
@@ -100,6 +106,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     BW_TREE_DELTA_RECORD_NUM_THRESHOLD=${BW_TREE_DELTA_RECORD_NUM_THRESHOLD}
     BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
     BW_TREE_MIN_NODE_SIZE=${BW_TREE_MIN_NODE_SIZE}
+    BW_TREE_MAX_MERGED_SIZE=${BW_TREE_MAX_MERGED_SIZE}
     BW_TREE_MAX_VARIABLE_DATA_SIZE=${BW_TREE_MAX_VARIABLE_DATA_SIZE}
     BW_TREE_RETRY_THRESHOLD=${BW_TREE_RETRY_THRESHOLD}
     BW_TREE_SLEEP_TIME=${BW_TREE_SLEEP_TIME}

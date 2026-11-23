@@ -134,21 +134,21 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @brief Get the corresponding child node with a specified key.
+   * @brief Get the position of the index-entry that corresponds to a specified key.
    *
-   * If there is no specified key in this node, this returns the child in the minimum
-   * position that is greater than the specified key.
+   * The returned entry has the maximum key that is less than (or equal to if `closed`
+   * is true) the specified key.
    *
    * @param key a target key.
    * @param closed a flag for including the same key.
-   * @return the page ID of searched child node.
+   * @return the position of the searched index-entry.
    */
   [[nodiscard]]
   auto
   SearchChild(  //
       const Key& key,
       const bool closed) const  //
-      -> PageID
+      -> size_t
   {
     int64_t begin_pos = 1;
     auto end_pos = static_cast<int64_t>(rec_num_) - 1;
@@ -166,7 +166,7 @@ class InnerNode : public NodeHeader<Key, Comp>
       }
     }
 
-    return GetChild(static_cast<size_t>(begin_pos - 1));
+    return static_cast<size_t>(begin_pos - 1);
   }
 
  private:

@@ -100,6 +100,19 @@ GetMinNodeSize(                               //
   return BW_TREE_MIN_NODE_SIZE;
 }
 
+/**
+ * @param page_size the page size of nodes.
+ * @return the maximum size of a merged node.
+ * @note `BW_TREE_MAX_MERGED_SIZE` can be an expression of `page_size`.
+ */
+constexpr auto
+GetMaxMergedSize(                             //
+    [[maybe_unused]] const size_t page_size)  //
+    -> size_t
+{
+  return BW_TREE_MAX_MERGED_SIZE;
+}
+
 }  // namespace dbgroup::index::bw_tree
 
 #endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
