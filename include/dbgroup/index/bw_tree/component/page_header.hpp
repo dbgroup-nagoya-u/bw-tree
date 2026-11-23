@@ -29,13 +29,13 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A common header of pages (i.e., base nodes and delta records).
  *
- * Base nodes and delta records are stored in the same slots of a mapping table, so
- * they share this header to check their types without knowing their actual classes.
- * Note that some fields have different meanings for base nodes and delta records
- * (see each field).
+ * Base nodes and delta records are stored in the same slots of a mapping table,
+ * so they share this header to check their types without knowing their actual
+ * classes. Note that some fields have different meanings for base nodes and
+ * delta records (see each field).
  *
- * @tparam Key a target key class.
- * @tparam Comp a comparator class for keys.
+ * @tparam Key A target key class.
+ * @tparam Comp A comparator class for keys.
  */
 template <class Key, class Comp>
 class PageHeader
@@ -62,7 +62,7 @@ class PageHeader
    *##########################################################################*/
 
   /**
-   * @return the level where this page is (zero for the leaf level).
+   * @return The level where this page is (zero for the leaf level).
    */
   [[nodiscard]]
   constexpr auto
@@ -73,7 +73,7 @@ class PageHeader
   }
 
   /**
-   * @return the modification type of this page (`kNotDelta` for base nodes).
+   * @return The modification type of this page (`kNotDelta` for base nodes).
    */
   [[nodiscard]]
   constexpr auto
@@ -84,8 +84,8 @@ class PageHeader
   }
 
   /**
-   * @return the byte usage of the logical node (without a header) including delta
-   * records.
+   * @return The byte usage of the logical node (without a header) including
+   * delta records.
    */
   [[nodiscard]]
   constexpr auto
@@ -96,7 +96,7 @@ class PageHeader
   }
 
   /**
-   * @return the number of records in a base node or delta records in a chain.
+   * @return The number of records in a base node or delta records in a chain.
    */
   [[nodiscard]]
   constexpr auto
@@ -107,11 +107,12 @@ class PageHeader
   }
 
   /**
-   * @brief Get the next pointer of a delta record or the sibling of a base node.
+   * @brief Get the next pointer of a delta record or the sibling of a base
+   * node.
    *
-   * @tparam T an expected class to be loaded.
-   * @return the address of the next page in a delta chain (delta records) or the
-   * page ID of a right sibling node (base nodes).
+   * @tparam T An expected class to be loaded.
+   * @return The address of the next page in a delta chain (delta records) or
+   * the page ID of a right sibling node (base nodes).
    */
   template <class T = const PageHeader*>
   [[nodiscard]]
@@ -130,9 +131,9 @@ class PageHeader
   /**
    * @brief Construct a new header.
    *
-   * @param level the level where this page is.
-   * @param delta_type the type of this page.
-   * @param usage the byte usage of a logical node (without a header).
+   * @param level The level where this page is.
+   * @param delta_type The type of this page.
+   * @param usage The byte usage of a logical node (without a header).
    */
   constexpr PageHeader(  //
       const size_t level,
@@ -148,20 +149,21 @@ class PageHeader
    * Internal member variables
    *##########################################################################*/
 
-  /// the type of delta records (`kNotDelta` for base nodes).
+  /// @brief The type of delta records (`kNotDelta` for base nodes).
   uint8_t delta_type_{};
 
-  /// the level where this page is (zero for the leaf level).
+  /// @brief The level where this page is (zero for the leaf level).
   uint8_t level_{};
 
-  /// the number of records in a base node or delta records in a chain.
+  /// @brief The number of records in a base node or delta records in a chain.
   uint16_t rec_num_{};
 
-  /// the byte usage of the logical node (without a header) including delta records.
+  /// @brief The byte usage of the logical node (without a header) including
+  /// delta records.
   uint32_t usage_{};
 
-  /// the next page in a delta chain (delta records) or the page ID of a right sibling
-  /// node (base nodes).
+  /// @brief The next page in a delta chain (delta records) or the page ID of a
+  /// right sibling node (base nodes).
   uintptr_t next_{};
 };
 

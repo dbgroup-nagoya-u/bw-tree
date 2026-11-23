@@ -31,6 +31,9 @@ namespace component
 /**
  * @brief A class for representing an iterator of scan results.
  *
+ * @tparam Key A class of stored keys.
+ * @tparam Payload A class of stored payloads.
+ * @tparam Comp A class for ordering keys.
  */
 template <class Key, class Payload, class Comp>
 class RecordIterator
@@ -51,12 +54,13 @@ class RecordIterator
   /**
    * @brief Construct a new object as an initial iterator.
    *
-   * @param bw_tree a pointer to an index.
-   * @param node a copied node for scanning results.
-   * @param begin_pos the begin position of a current node.
-   * @param end_pos the end position of a current node.
-   * @param end_key an optional end-point key.
-   * @param is_end a flag for indicating a current node is rightmost in scan-range.
+   * @param bw_tree A pointer to an index.
+   * @param node A copied node for scanning results.
+   * @param begin_pos The begin position of a current node.
+   * @param end_pos The end position of a current node.
+   * @param end_key An optional end-point key.
+   * @param is_end A flag for indicating a current node is rightmost in
+   * scan-range.
    */
   RecordIterator(  //
       BwTree_t* bw_tree,
@@ -77,10 +81,11 @@ class RecordIterator
   /**
    * @brief Construct a new object for sibling scanning.
    *
-   * @param node a copied node for scanning results.
-   * @param begin_pos the begin position of a current node.
-   * @param end_pos the end position of a current node.
-   * @param is_end a flag for indicating a current node is rightmost in scan-range.
+   * @param node A copied node for scanning results.
+   * @param begin_pos The begin position of a current node.
+   * @param end_pos The end position of a current node.
+   * @param is_end A flag for indicating a current node is rightmost in
+   * scan-range.
    */
   RecordIterator(  //
       Node_t* node,
@@ -99,6 +104,12 @@ class RecordIterator
 
   auto operator=(const RecordIterator&) -> RecordIterator& = delete;
 
+  /**
+   * @brief Move the position of a given iterator into this iterator.
+   *
+   * @param obj An iterator to be moved.
+   * @return This iterator.
+   */
   constexpr auto
   operator=(RecordIterator&& obj) noexcept  //
       -> RecordIterator&
@@ -116,7 +127,7 @@ class RecordIterator
    *##########################################################################*/
 
   /**
-   * @brief Destroy the iterator and a retained node if exist.
+   * @brief Destroy the iterator and a retained node if it exists.
    *
    */
   ~RecordIterator() = default;
@@ -126,8 +137,8 @@ class RecordIterator
    *##########################################################################*/
 
   /**
-   * @retval true if this iterator indicates a live record.
-   * @retval false otherwise.
+   * @retval true If this iterator indicates a live record.
+   * @retval false Otherwise.
    */
   explicit
   operator bool()
@@ -136,7 +147,7 @@ class RecordIterator
   }
 
   /**
-   * @return a current key and payload pair.
+   * @return A current key and payload pair.
    */
   auto
   operator*() const  //
@@ -162,10 +173,9 @@ class RecordIterator
   /**
    * @brief Check if there are any records left.
    *
-   * NOTE: this may call a scanning function internally to get a sibling node.
-   *
-   * @retval true if there are any records or next node left.
-   * @retval false otherwise.
+   * @retval true If there are any records or next node left.
+   * @retval false Otherwise.
+   * @note This may call a scanning function internally to get a sibling node.
    */
   [[nodiscard]]
   auto
@@ -184,7 +194,7 @@ class RecordIterator
   }
 
   /**
-   * @return a key of a current record
+   * @return A key of a current record.
    */
   [[nodiscard]]
   auto
@@ -195,7 +205,7 @@ class RecordIterator
   }
 
   /**
-   * @return a payload of a current record
+   * @return A payload of a current record.
    */
   [[nodiscard]]
   auto
@@ -210,22 +220,22 @@ class RecordIterator
    * Internal member variables
    *##########################################################################*/
 
-  /// a pointer to a BwTree_t for sibling scanning.
+  /// @brief A pointer to a BwTree_t for sibling scanning.
   BwTree_t* bw_tree_{nullptr};
 
-  /// the pointer to a node that includes partial scan results.
+  /// @brief The pointer to a node that includes partial scan results.
   Node_t* node_{nullptr};
 
-  /// the number of records in this node.
+  /// @brief The number of records in this node.
   size_t rec_count_{0};
 
-  /// the position of a current record.
+  /// @brief The position of a current record.
   size_t current_pos_{0};
 
-  /// the end key given from a user.
+  /// @brief The end key given from a user.
   ScanKey end_key_{};
 
-  /// a flag for indicating a current node is rightmost in scan-range.
+  /// @brief A flag for indicating a current node is rightmost in scan-range.
   bool is_end_{true};
 };
 

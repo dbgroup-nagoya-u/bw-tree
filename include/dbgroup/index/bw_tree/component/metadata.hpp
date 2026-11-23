@@ -43,9 +43,9 @@ class Metadata
   /**
    * @brief Construct a new metadata object.
    *
-   * @param offset an offset to a corresponding record.
-   * @param key_len the length of a key in a corresponding record.
-   * @param rec_len the total length of a corresponding record.
+   * @param offset An offset to a corresponding record.
+   * @param key_len The length of a key in a corresponding record.
+   * @param rec_len The total length of a corresponding record.
    */
   constexpr Metadata(  //
       const size_t offset,
@@ -60,10 +60,10 @@ class Metadata
   /**
    * @brief Construct a new metadata object.
    *
-   * @param deleted a flag for indicating a deleted record.
-   * @param offset an offset to a corresponding record.
-   * @param key_len the length of a key in a corresponding record.
-   * @param rec_len the total length of a corresponding record.
+   * @param deleted A flag for indicating a deleted record.
+   * @param offset An offset to a corresponding record.
+   * @param key_len The length of a key in a corresponding record.
+   * @param rec_len The total length of a corresponding record.
    */
   constexpr Metadata(  //
       const bool deleted,
@@ -98,7 +98,7 @@ class Metadata
    *##########################################################################*/
 
   /**
-   * @return the length of a payload in a corresponding record.
+   * @return The length of a payload in a corresponding record.
    */
   [[nodiscard]]
   constexpr auto
@@ -112,16 +112,16 @@ class Metadata
    * Public member variables
    *##########################################################################*/
 
-  /// a flag for indicating whether a corresponding record is deleted.
+  /// @brief A flag for indicating whether a corresponding record is deleted.
   uint32_t deleted : 1 {};
 
-  /// an offset to a corresponding record.
+  /// @brief An offset to a corresponding record.
   uint32_t offset : 17 {};
 
-  /// the length of a key in a corresponding record.
+  /// @brief The length of a key in a corresponding record.
   uint32_t key_len : 16 {};
 
-  /// the total length of a corresponding record.
+  /// @brief The total length of a corresponding record.
   uint32_t rec_len : 16 {};
 };
 

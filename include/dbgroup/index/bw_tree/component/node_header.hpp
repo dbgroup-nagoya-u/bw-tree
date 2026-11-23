@@ -39,13 +39,13 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A common base class of leaf/inner nodes in Bw-tree.
  *
- * Nodes use a slotted-page layout: record metadata grows from the top of a page, and
- * records grow from the bottom of a page. A highest key is stored at the end of a
- * page, and the first record (`meta_arr_[0]`) has a lowest key unless this node is
- * leftmost in its level.
+ * Nodes use a slotted-page layout: record metadata grows from the top of a
+ * page, and records grow from the bottom of a page. A highest key is stored at
+ * the end of a page, and the first record (`meta_arr_[0]`) has a lowest key
+ * unless this node is leftmost in its level.
  *
- * @tparam Key a target key class.
- * @tparam Comp a comparator class for keys.
+ * @tparam Key A target key class.
+ * @tparam Comp A comparator class for keys.
  */
 template <class Key, class Comp>
 class NodeHeader : public PageHeader<Key, Comp>
@@ -66,7 +66,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    * Public constants
    *##########################################################################*/
 
-  /// Header length in bytes.
+  /// @brief Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(uint32_t);
 
   /*##########################################################################*
@@ -90,8 +90,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @retval true if this node is leftmost in its level.
-   * @retval false otherwise.
+   * @retval true If this node is leftmost in its level.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   constexpr auto
@@ -102,7 +102,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return the byte length to be added to a left sibling node by merging.
+   * @return The byte length to be added to a left sibling node by merging.
    */
   [[nodiscard]]
   constexpr auto
@@ -114,7 +114,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return the length of a lowest key (zero for leftmost nodes).
+   * @return The length of a lowest key (zero for leftmost nodes).
    */
   [[nodiscard]]
   constexpr auto
@@ -127,9 +127,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Get the lowest key in this node.
    *
-   * NOTE: this function does not check the existence of a lowest key.
-   *
-   * @return the lowest key.
+   * @return The lowest key.
+   * @note This function does not check the existence of a lowest key.
    */
   [[nodiscard]]
   auto
@@ -141,7 +140,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return the length of a highest key (zero for rightmost nodes).
+   * @return The length of a highest key (zero for rightmost nodes).
    */
   [[nodiscard]]
   constexpr auto
@@ -152,7 +151,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return a highest key if exist.
+   * @return The highest key if it exists.
    */
   [[nodiscard]]
   auto
@@ -164,8 +163,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @param pos the position of a target record.
-   * @return a key in a target record.
+   * @param pos The position of a target record.
+   * @return A key in a target record.
    */
   [[nodiscard]]
   auto
@@ -179,7 +178,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Set a sibling node.
    *
-   * @param pid the page ID of the sibling node.
+   * @param pid The page ID of the sibling node.
    */
   void
   SetNext(  //
@@ -193,9 +192,9 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @param key a target key to be compared.
-   * @retval true if the lowest key is the same as a given one.
-   * @retval false otherwise.
+   * @param key A target key to be compared.
+   * @retval true If the lowest key is the same as a given one.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
@@ -211,9 +210,11 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @param key a target key to be compared.
-   * @retval true if a given key is greater than or equal to the highest key.
-   * @retval false otherwise.
+   * @brief Check whether a given key is beyond the key range of this node.
+   *
+   * @param key A target key to be compared.
+   * @retval true If a given key is greater than or equal to the highest key.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
@@ -234,15 +235,14 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Get the position of a specified key by using binary search.
    *
-   * If there is no specified key in this node, this returns the minimum position that
-   * is greater than the specified key.
+   * If there is no specified key in this node, this returns the minimum
+   * position that is greater than the specified key.
    *
-   * NOTE: This function assumes that the given key must be in the range of this node.
-   * If the given key is greater than the highest key of this node, this function will
-   * return incorrect results.
-   *
-   * @param key a target key.
-   * @return the pair of record's existence and the searched position.
+   * @param key A target key.
+   * @return The pair of record's existence and the searched position.
+   * @note This function assumes that the given key must be in the range of
+   * this node. If the given key is greater than the highest key of this node,
+   * this function will return incorrect results.
    */
   [[nodiscard]]
   auto
@@ -277,10 +277,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Copy a highest key from a given node.
    *
-   * This function must be called before copying records because a highest key is
-   * stored at the end of a page.
+   * This function must be called before copying records because a highest key
+   * is stored at the end of a page.
    *
-   * @param node an original node that has a highest key.
+   * @param node An original node that has a highest key.
    */
   void
   CopyHighKeyFrom(  //
@@ -308,7 +308,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Set the lowest key of a given node as a highest key in this node.
    *
-   * @param r_node a split-right node.
+   * @param r_node A split-right node.
    * @note A highest key region must be reserved by `ReserveHighKey`.
    */
   void
@@ -322,13 +322,14 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @brief Copy the lowest record of a base node as the lowest key of a new node.
+   * @brief Copy the lowest record of a base node as the lowest key of a new
+   * node.
    *
-   * The lowest key of a non-leftmost node must remain even if it has been logically
-   * deleted, so this function copies the record as is.
+   * The lowest key of a non-leftmost node must remain even if it has been
+   * logically deleted, so this function copies the record as is.
    *
-   * @param node an empty target base node.
-   * @param orig_node an original base node.
+   * @param node An empty target base node.
+   * @param orig_node An original base node.
    */
   static void
   CopyLowestKeyFromBase(  //
@@ -342,12 +343,13 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Copy a delta record as the lowest key of a new node.
    *
-   * The lowest key of a non-leftmost node must remain even if it has been logically
-   * deleted, so a delete-delta record is copied as a logically deleted record.
+   * The lowest key of a non-leftmost node must remain even if it has been
+   * logically deleted, so a delete-delta record is copied as a logically
+   * deleted record.
    *
-   * @tparam DeltaT a class of delta records.
-   * @param node an empty target base node.
-   * @param rec an original delta record.
+   * @tparam DeltaT A class of delta records.
+   * @param node An empty target base node.
+   * @param rec An original delta record.
    */
   template <class DeltaT>
   static void
@@ -368,11 +370,11 @@ class NodeHeader : public PageHeader<Key, Comp>
    *
    * A logically deleted record is physically removed (i.e., not copied).
    *
-   * @tparam NodeT a class of nodes.
-   * @param node a target base node.
-   * @param orig_node an original base node.
-   * @param pos the position of a target record.
-   * @param r_node a split-right node for switching.
+   * @tparam NodeT A class of nodes.
+   * @param node A target base node.
+   * @param orig_node An original base node.
+   * @param pos The position of a target record.
+   * @param r_node A split-right node for switching.
    */
   template <class NodeT>
   static void
@@ -392,11 +394,11 @@ class NodeHeader : public PageHeader<Key, Comp>
    *
    * A delete-delta record is physically removed (i.e., not copied).
    *
-   * @tparam NodeT a class of nodes.
-   * @tparam DeltaT a class of delta records.
-   * @param node a target base node.
-   * @param rec an original delta record.
-   * @param r_node a split-right node for switching.
+   * @tparam NodeT A class of nodes.
+   * @tparam DeltaT A class of delta records.
+   * @param node A target base node.
+   * @param rec An original delta record.
+   * @param r_node A split-right node for switching.
    */
   template <class NodeT, class DeltaT>
   static void
@@ -420,14 +422,14 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Create a node with the maximum number of records for bulkloading.
    *
-   * @tparam Entry a container of a key/payload pair.
-   * @param iter the begin position of target records.
-   * @param iter_end the end position of target records.
-   * @param prev_node a left sibling node.
-   * @param this_pid the logical ID of a this node.
-   * @param nodes the container of constructed nodes.
-   * @param is_inner a flag for indicating inner nodes.
-   * @param page_size the page size of nodes.
+   * @tparam Entry A container of a key/payload pair.
+   * @param iter The begin position of target records.
+   * @param iter_end The end position of target records.
+   * @param prev_node A left sibling node.
+   * @param this_pid The logical ID of a this node.
+   * @param nodes The container of constructed nodes.
+   * @param is_inner A flag for indicating inner nodes.
+   * @param page_size The page size of nodes.
    */
   template <class Entry>
   void
@@ -482,11 +484,11 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Link border nodes between partial trees.
    *
-   * @tparam MappingTable a class for representing mapping tables.
-   * @param left_pid the page ID of a highest border node in a left tree.
-   * @param right_pid the page ID of a highest border node in a right tree.
-   * @param m_table a mapping table to resolve page IDs.
-   * @param page_size the page size of nodes.
+   * @tparam MappingTable A class for representing mapping tables.
+   * @param left_pid The page ID of a highest border node in a left tree.
+   * @param right_pid The page ID of a highest border node in a right tree.
+   * @param m_table A mapping table to resolve page IDs.
+   * @param page_size The page size of nodes.
    */
   template <class MappingTable>
   static void
@@ -515,10 +517,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Remove the leftmost keys from the leftmost nodes.
    *
-   * @tparam MappingTable a class for representing mapping tables.
-   * @param pid the logical ID of a root node.
-   * @param m_table a mapping table to resolve page IDs.
-   * @param page_size the page size of nodes.
+   * @tparam MappingTable A class for representing mapping tables.
+   * @param pid The logical ID of a root node.
+   * @param m_table A mapping table to resolve page IDs.
+   * @param page_size The page size of nodes.
    */
   template <class MappingTable>
   static void
@@ -547,9 +549,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Link this node and a right sibling node.
    *
-   * @param right_pid the page ID of a right sibling node.
-   * @param right_node the right sibling node.
-   * @param page_size the page size of nodes.
+   * @param right_pid The page ID of a right sibling node.
+   * @param right_node The right sibling node.
+   * @param page_size The page size of nodes.
    */
   void
   LinkNext(  //
@@ -575,16 +577,16 @@ class NodeHeader : public PageHeader<Key, Comp>
    * Internal constants
    *##########################################################################*/
 
-  /// the maximum length of keys.
+  /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
 
-  /// the length of child pointers.
+  /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
-  /// the length of record metadata.
+  /// @brief The length of record metadata.
   static constexpr size_t kMetaLen = sizeof(Metadata);
 
-  /// @brief
+  /// @brief A comparator for keys.
   static constexpr Comp kLess{};
 
   /*##########################################################################*
@@ -594,9 +596,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Construct an empty node.
    *
-   * @param page_size the page size of this node.
-   * @param level the level where this node is.
-   * @param leftmost a flag for indicating leftmost nodes.
+   * @param page_size The page size of this node.
+   * @param level The level where this node is.
+   * @param leftmost A flag for indicating leftmost nodes.
    */
   constexpr NodeHeader(  //
       const size_t page_size,
@@ -615,8 +617,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @param meta metadata of a corresponding record.
-   * @return an address of a target key.
+   * @param meta Metadata of a corresponding record.
+   * @return An address of a target key.
    */
   [[nodiscard]]
   constexpr auto
@@ -628,8 +630,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @param meta metadata of a corresponding record.
-   * @return an address of a target payload.
+   * @param meta Metadata of a corresponding record.
+   * @return An address of a target payload.
    */
   [[nodiscard]]
   constexpr auto
@@ -641,7 +643,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return an address of a highest key.
+   * @return An address of a highest key.
    */
   [[nodiscard]]
   constexpr auto
@@ -652,7 +654,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @return an address of a highest key.
+   * @return An address of a highest key.
    */
   [[nodiscard]]
   constexpr auto
@@ -663,9 +665,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @param meta metadata of a corresponding record.
-   * @return a target key.
-   * @note For variable-length keys, the returned key refers to a thread-local buffer.
+   * @param meta Metadata of a corresponding record.
+   * @return A target key.
+   * @note For variable-length keys, the returned key refers to a thread-local
+   * buffer.
    */
   [[nodiscard]]
   auto
@@ -677,9 +680,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @tparam T a class of a target payload.
-   * @param meta metadata of a corresponding record.
-   * @return a target payload.
+   * @tparam T A class of a target payload.
+   * @param meta Metadata of a corresponding record.
+   * @return A target payload.
    */
   template <class T>
   [[nodiscard]]
@@ -696,8 +699,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Set a highest key at the end of this page.
    *
-   * @param key_addr the address of a highest key.
-   * @param key_len the length of a highest key.
+   * @param key_addr The address of a highest key.
+   * @param key_len The length of a highest key.
    */
   void
   SetHighKey(  //
@@ -713,10 +716,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Add a record into the bottom of a record block.
    *
-   * @tparam T a class of payloads.
-   * @param key a target key (ignored if `key_len` is zero).
-   * @param key_len the length of a target key.
-   * @param payload a target payload.
+   * @tparam T A class of payloads.
+   * @param key A target key (ignored if `key_len` is zero).
+   * @param key_len The length of a target key.
+   * @param payload A target payload.
    */
   template <class T>
   void
@@ -740,22 +743,22 @@ class NodeHeader : public PageHeader<Key, Comp>
    * Internal member variables
    *##########################################################################*/
 
-  /// the page size of this node.
+  /// @brief The page size of this node.
   uint32_t page_size_ : 17 {};
 
-  /// the length of a highest key (stored at the end of a page).
+  /// @brief The length of a highest key (stored at the end of a page).
   uint32_t hk_len_ : 15 {};
 
-  /// the bottom offset of a record block.
+  /// @brief The bottom offset of a record block.
   uint32_t offset_ : 17 {};
 
-  /// a flag for indicating the leftmost node in its level.
+  /// @brief A flag for indicating the leftmost node in its level.
   uint32_t leftmost_ : 1 {};
 
-  /// a reserved region.
+  /// @brief A reserved region.
   uint32_t : 14;
 
-  /// an actual data block (it starts with record metadata).
+  /// @brief An actual data block (it starts with record metadata).
   Metadata meta_arr_[0];
 
  private:
@@ -766,9 +769,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Copy a record into an empty node as its lowest key.
    *
-   * @param node an empty target base node.
-   * @param src the address of a source record.
-   * @param meta metadata of a source record.
+   * @param node An empty target base node.
+   * @param src The address of a source record.
+   * @param meta Metadata of a source record.
    */
   static void
   CopyLowestKey(  //
@@ -784,14 +787,14 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Copy a record into a given node.
    *
-   * If a split-right node is given and the current node is more than half full, this
-   * function switches to the split-right node before copying the record.
+   * If a split-right node is given and the current node is more than half full,
+   * this function switches to the split-right node before copying the record.
    *
-   * @tparam NodeT a class of nodes.
-   * @param node a target base node.
-   * @param src the address of a source record.
-   * @param meta metadata of a source record.
-   * @param r_node a split-right node for switching.
+   * @tparam NodeT A class of nodes.
+   * @param node A target base node.
+   * @param src The address of a source record.
+   * @param meta Metadata of a source record.
+   * @param r_node A split-right node for switching.
    */
   template <class NodeT>
   static void

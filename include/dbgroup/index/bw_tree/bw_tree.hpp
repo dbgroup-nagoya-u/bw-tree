@@ -54,9 +54,9 @@ namespace dbgroup::index::bw_tree
  * This class provides the standard APIs, which accept both fixed-length and
  * variable-length payloads and output payloads via `PayloadBuf`.
  *
- * @tparam Key a class of stored keys.
- * @tparam Payload a class of stored payloads.
- * @tparam Comp a class for ordering keys.
+ * @tparam Key A class of stored keys.
+ * @tparam Payload A class of stored payloads.
+ * @tparam Comp A class for ordering keys.
  */
 template <class Key, class Payload, class Comp = ::std::less<Key>>
 class BwTree
@@ -117,10 +117,10 @@ class BwTree
   /**
    * @brief Construct a new BwTree object.
    *
-   * @param page_size the page size for each node.
+   * @param page_size The page size for each node.
    * @param gc_interval_ms GC interval [ms] (default: 10ms).
-   * @param gc_thread_num the number of GC threads (default: 1).
-   * @throws std::invalid_argument if the page size is invalid.
+   * @param gc_thread_num The number of GC threads (default: 1).
+   * @throws std::invalid_argument If the page size is invalid.
    */
   explicit BwTree(  //
       const size_t page_size = kDefaultPageSize,
@@ -190,12 +190,13 @@ class BwTree
   /**
    * @brief Read the payload corresponding to a given key if it exists.
    *
-   * @param[in] key a search key.
-   * @param[in] key_len the length of a target key.
-   * @param[out] out a buffer for storing a read payload (ignored if nullptr).
-   * @retval true if the key exists.
-   * @retval false otherwise.
-   * @note If this function returns false, the contents of `out` are unspecified.
+   * @param[in] key A search key.
+   * @param[in] key_len The length of a target key.
+   * @param[out] out A buffer for storing a read payload (ignored if nullptr).
+   * @retval true If the key exists.
+   * @retval false Otherwise.
+   * @note If this function returns false, the contents of `out` are
+   * unspecified.
    */
   auto
   Read(  //
@@ -216,9 +217,9 @@ class BwTree
   /**
    * @brief Perform a range scan with given keys.
    *
-   * @param begin_key a pair of a begin key and its openness (true=closed).
-   * @param end_key a pair of an end key and its openness (true=closed).
-   * @return an iterator to access scanned records.
+   * @param begin_key A pair of a begin key and its openness (true=closed).
+   * @param end_key A pair of an end key and its openness (true=closed).
+   * @return An iterator to access scanned records.
    */
   auto
   Scan(  //
@@ -267,13 +268,13 @@ class BwTree
   /**
    * @brief Write (i.e., put) a given key/payload pair.
    *
-   * This function always overwrites a payload and can be optimized for that purpose;
-   * the procedure may omit the key uniqueness check.
+   * This function always overwrites a payload and can be optimized for that
+   * purpose; the procedure may omit the key uniqueness check.
    *
-   * @param key a target key.
-   * @param payload a target payload.
-   * @param key_len the length of the target key.
-   * @param pay_len the length of the target payload.
+   * @param key A target key.
+   * @param payload A target payload.
+   * @param key_len The length of the target key.
+   * @param pay_len The length of the target payload.
    * @return kSuccess.
    */
   auto
@@ -318,17 +319,19 @@ class BwTree
   /**
    * @brief Insert a given key/payload pair.
    *
-   * This function performs a uniqueness check on its processing. If the given key does
-   * not exist in this tree, this function inserts a target payload into this tree. If
-   * the given key exists in this tree, this function does nothing and returns false.
+   * This function performs a uniqueness check on its processing. If the given
+   * key does not exist in this tree, this function inserts a target payload
+   * into this tree. If the given key exists in this tree, this function does
+   * nothing and returns false.
    *
-   * @param[in] key a target key.
-   * @param[in] key_len the length of a target key.
-   * @param[in] payload a target payload.
-   * @param[in] pay_len the length of a target payload.
-   * @param[out] old a buffer for storing an existing payload (ignored if nullptr).
-   * @retval true if a new record is inserted.
-   * @retval false if the key exists.
+   * @param[in] key A target key.
+   * @param[in] key_len The length of a target key.
+   * @param[in] payload A target payload.
+   * @param[in] pay_len The length of a target payload.
+   * @param[out] old A buffer for storing an existing payload (ignored if
+   * nullptr).
+   * @retval true If a new record is inserted.
+   * @retval false If the key exists.
    */
   auto
   Insert(  //
@@ -368,15 +371,16 @@ class BwTree
   /**
    * @brief Delete the record corresponding to a given key from this tree.
    *
-   * This function performs a uniqueness check on its processing. If the given key
-   * exists in this tree, this function deletes it. If the given key does not exist in
-   * this tree, this function does nothing and returns false.
+   * This function performs a uniqueness check on its processing. If the given
+   * key exists in this tree, this function deletes it. If the given key does
+   * not exist in this tree, this function does nothing and returns false.
    *
-   * @param[in] key a target key.
-   * @param[in] key_len the length of a target key.
-   * @param[out] old a buffer for storing a deleted payload (ignored if nullptr).
-   * @retval true if the record is deleted.
-   * @retval false if the key does not exist.
+   * @param[in] key A target key.
+   * @param[in] key_len The length of a target key.
+   * @param[out] old A buffer for storing a deleted payload (ignored if
+   * nullptr).
+   * @retval true If the record is deleted.
+   * @retval false If the key does not exist.
    */
   auto
   Delete(  //
@@ -416,17 +420,17 @@ class BwTree
   /**
    * @brief Update the record corresponding to a given key with a given payload.
    *
-   * This function performs a uniqueness check on its processing. If the given key
-   * exists in this tree, this function updates the corresponding payload. If the given
-   * key does not exist in this tree, this function does nothing and returns
-   * kKeyNotExist.
+   * This function performs a uniqueness check on its processing. If the given
+   * key exists in this tree, this function updates the corresponding payload.
+   * If the given key does not exist in this tree, this function does nothing
+   * and returns kKeyNotExist.
    *
-   * @param key a target key.
-   * @param payload a target payload.
-   * @param key_len the length of the target key.
-   * @param pay_len the length of the target payload.
-   * @retval kSuccess if updated.
-   * @retval kKeyNotExist otherwise.
+   * @param key A target key.
+   * @param payload A target payload.
+   * @param key_len The length of the target key.
+   * @param pay_len The length of the target payload.
+   * @retval kSuccess If updated.
+   * @retval kKeyNotExist Otherwise.
    */
   auto
   Update(  //
@@ -472,14 +476,14 @@ class BwTree
   /**
    * @brief Bulkload specified key/payload pairs.
    *
-   * This function loads the given entries into this index, assuming that the entries
-   * are given as a vector of key/payload pairs (or the tuples key/payload/key-length
-   * for variable-length keys). Note that keys in records are assumed to be unique and
-   * sorted.
+   * This function loads the given entries into this index, assuming that the
+   * entries are given as a vector of key/payload pairs (or the tuples
+   * key/payload/key-length for variable-length keys). Note that keys in records
+   * are assumed to be unique and sorted.
    *
-   * @tparam Entry a container of a key/payload pair.
-   * @param entries the vector of entries to be bulkloaded.
-   * @param thread_num the number of threads used for bulk loading.
+   * @tparam Entry A container of a key/payload pair.
+   * @param entries The vector of entries to be bulkloaded.
+   * @param thread_num The number of threads used for bulk loading.
    * @return kSuccess.
    */
   template <class Entry>
@@ -567,9 +571,9 @@ class BwTree
   /**
    * @brief Collect statistical data of this tree.
    *
-   * @retval 1st: the number of nodes.
-   * @retval 2nd: the actual usage in bytes.
-   * @retval 3rd: the virtual usage (i.e., reserved memory) in bytes.
+   * @retval 1st: The number of nodes.
+   * @retval 2nd: The actual usage in bytes.
+   * @retval 3rd: The virtual usage (i.e., reserved memory) in bytes.
    */
   auto
   CollectStatisticalData()  //
@@ -590,63 +594,64 @@ class BwTree
    * Internal constants
    *##########################################################################*/
 
-  /// an expected maximum height of a tree.
+  /// @brief An expected maximum height of a tree.
   static constexpr size_t kExpectedTreeHeight = 8;
 
-  /// the NULL value for uintptr_t
+  /// @brief The null value of `uintptr_t`.
   static constexpr uintptr_t kNullPtr = 0;
 
-  /// the maximum length of keys.
+  /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarDataSize : sizeof(Key);
 
-  /// the length of payloads.
+  /// @brief The length of payloads.
   static constexpr size_t kPayLen = sizeof(Payload);
 
-  /// the maximum length of payloads.
+  /// @brief The maximum length of payloads.
   static constexpr size_t kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarDataSize : kPayLen;
 
-  /// the length of child pointers.
+  /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
-  /// the length of record metadata.
+  /// @brief The length of record metadata.
   static constexpr size_t kMetaLen = sizeof(component::Metadata);
 
-  /// Header length in bytes.
+  /// @brief Header length in bytes.
   static constexpr size_t kHeaderLen = NodeHeader::kHeaderLen;
 
-  /// the maximum size of delta records.
+  /// @brief The maximum size of delta records.
   static constexpr size_t kDeltaRecSize = Delta::template GetMaxDeltaSize<Payload>();
 
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
-  /// the expected length of keys for bulkloading.
+  /// @brief The expected length of keys for bulkloading.
   static constexpr size_t kBulkKeyLen = sizeof(Key);
 
-  /// the expected length of records in leaf nodes for bulkloading.
+  /// @brief The expected length of records in leaf nodes for bulkloading.
   static constexpr size_t kLeafRecLen = kBulkKeyLen + kPayLen;
 
-  /// the expected capacity of leaf nodes for bulkloading.
+  /// @brief The expected capacity of leaf nodes for bulkloading.
   static constexpr size_t kLeafNodeCap =
       (kPageSize - kHeaderLen - kBulkKeyLen) / (kLeafRecLen + kMetaLen);
 
-  /// the expected length of records in internal nodes for bulkloading.
+  /// @brief The expected length of records in internal nodes for bulkloading.
   static constexpr size_t kInnerRecLen = kBulkKeyLen + kPtrLen;
 
-  /// the expected capacity of internal nodes for bulkloading.
+  /// @brief The expected capacity of internal nodes for bulkloading.
   static constexpr size_t kInnerNodeCap =
       (kPageSize - kHeaderLen - kBulkKeyLen) / (kInnerRecLen + kMetaLen);
 
 #endif
-  /// a flag for preventing a consolidate-operation from splitting a node.
+  /// @brief A flag for preventing a consolidate-operation from splitting a
+  /// node.
   static constexpr bool kIsScan = true;
 
-  /// a flag for indicating leaf nodes.
+  /// @brief A flag for indicating leaf nodes.
   static constexpr bool kIsLeaf = false;
 
-  /// a flag for indicating inner nodes.
+  /// @brief A flag for indicating inner nodes.
   static constexpr auto kIsInner = true;
 
-  /// @brief
+  /// @brief A comparator for keys.
   static constexpr Comp kLess{};
 
   /**
@@ -654,10 +659,14 @@ class BwTree
    *
    */
   enum SMOsRC {
+    /// @brief Only consolidation is needed.
     kConsolidate,
+
+    /// @brief Splitting is needed after consolidation.
     kTrySplit,
+
+    /// @brief Merging is needed after consolidation.
     kTryMerge,
-    kAlreadyConsolidated,
   };
 
   /*##########################################################################*
@@ -667,7 +676,7 @@ class BwTree
   /**
    * @brief Allocate or reuse a memory region for a base node.
    *
-   * @returns the reserved memory page.
+   * @return The reserved memory page.
    */
   [[nodiscard]]
   auto
@@ -684,7 +693,7 @@ class BwTree
   /**
    * @brief Release a memory region for a base node.
    *
-   * @param page a page to be released.
+   * @param page A page to be released.
    */
   void
   FreePage(  //
@@ -696,10 +705,10 @@ class BwTree
   /**
    * @brief Allocate or reuse a memory region for a delta record.
    *
-   * @param size the size of a delta record.
-   * @returns the reserved memory page.
-   * @note For fixed-length keys/payloads, this function always reserves the maximum
-   * size of delta records to reuse them.
+   * @param size The size of a delta record.
+   * @return The reserved memory page.
+   * @note For fixed-length keys/payloads, this function always reserves the
+   * maximum size of delta records to reuse them.
    */
   [[nodiscard]]
   auto
@@ -720,12 +729,13 @@ class BwTree
   }
 
   /**
-   * @brief Release a memory region for an unused (i.e., not installed) delta record.
+   * @brief Release a memory region for an unused (i.e., not installed) delta
+   * record.
    *
-   * For fixed-length keys/payloads, this function retains the region for the next
-   * delta record in this thread.
+   * For fixed-length keys/payloads, this function retains the region for the
+   * next delta record in this thread.
    *
-   * @param page a memory region to be released.
+   * @param page A memory region to be released.
    */
   void
   ReleaseRecPage(  //
@@ -741,11 +751,11 @@ class BwTree
   /**
    * @brief Add a given delta-chain to GC targets.
    *
-   * If a given delta-chain has multiple delta records and base nodes, this function
-   * adds all of them to GC. This function must be called after the delta-chain is
-   * replaced with a consolidated node.
+   * If a given delta-chain has multiple delta records and base nodes, this
+   * function adds all of them to GC. This function must be called after the
+   * delta-chain is replaced with a consolidated node.
    *
-   * @param head the head pointer of a target delta-chain.
+   * @param head The head pointer of a target delta-chain.
    */
   void
   AddToGC(  //
@@ -776,9 +786,10 @@ class BwTree
   /**
    * @brief Release a removed node and its page ID.
    *
-   * @param pid the page ID of a removed node.
-   * @note The consolidated node under the remove-node delta is held by the merge delta
-   * in its left sibling, and so this function only releases the remove-node delta.
+   * @param pid The page ID of a removed node.
+   * @note The consolidated node under the remove-node delta is held by the
+   * merge delta in its left sibling, and so this function only releases the
+   * remove-node delta.
    */
   void
   ReleaseRemovedNode(  //
@@ -793,12 +804,12 @@ class BwTree
   /**
    * @brief Install a given delta record on the head of a given node.
    *
-   * This function is used for nodes reserved by this thread, so it does not wait for
-   * other SMOs.
+   * This function is used for nodes reserved by this thread, so it does not
+   * wait for other SMOs.
    *
-   * @param pid the page ID of a target node.
-   * @param delta a delta record to be installed.
-   * @param diff the difference in node usage.
+   * @param pid The page ID of a target node.
+   * @param delta A delta record to be installed.
+   * @param diff The difference in node usage.
    */
   void
   InstallDelta(  //
@@ -818,9 +829,9 @@ class BwTree
   /**
    * @brief Collect statistical data recursively.
    *
-   * @param pid the page ID of a target node.
-   * @param level the current level in the tree.
-   * @param stat_data an output statistical data.
+   * @param pid The page ID of a target node.
+   * @param level The current level in the tree.
+   * @param stat_data An output statistical data.
    */
   void
   CollectStatisticalData(  //
@@ -868,15 +879,16 @@ class BwTree
   /**
    * @brief Search a child node of the top node in a given stack.
    *
-   * If the top node has been removed by other SMOs, this function resumes searching
-   * from its left sibling node. If the top node is merging its right sibling and the
-   * key is in the right sibling, this function waits for merging by retrying.
+   * If the top node has been removed by other SMOs, this function resumes
+   * searching from its left sibling node. If the top node is merging its right
+   * sibling and the key is in the right sibling, this function waits for
+   * merging by retrying.
    *
-   * @param key a search key.
-   * @param closed a flag for indicating closed/open-interval.
-   * @param stack a stack of traversed nodes.
-   * @note A logically deleted index-entry redirects this search to the left node that
-   * has merged the removed node.
+   * @param key A search key.
+   * @param closed A flag for indicating closed/open-interval.
+   * @param stack A stack of traversed nodes.
+   * @note A logically deleted index-entry redirects this search to the left
+   * node that has merged the removed node.
    */
   void
   SearchChildNode(  //
@@ -909,15 +921,17 @@ class BwTree
   /**
    * @brief Search a node in a given level that may have a target key.
    *
-   * If a given stack is empty, this function searches a target node from the root.
-   * Otherwise, this function resumes searching from the top node in the stack.
+   * If a given stack is empty, this function searches a target node from the
+   * root. Otherwise, this function resumes searching from the top node in the
+   * stack.
    *
-   * @param[in,out] stack a stack of traversed nodes.
-   * @param[in] key a search key.
-   * @param[in] closed a flag for indicating closed/open-interval.
-   * @param[in] level the level of a target node.
-   * @retval true if the top node in the stack is in the target level.
-   * @retval false if this tree does not have the target level (the stack is empty).
+   * @param[in,out] stack A stack of traversed nodes.
+   * @param[in] key A search key.
+   * @param[in] closed A flag for indicating closed/open-interval.
+   * @param[in] level The level of a target node.
+   * @retval true If the top node in the stack is in the target level.
+   * @retval false If this tree does not have the target level (the stack is
+   * empty).
    */
   auto
   SearchNode(  //
@@ -950,7 +964,7 @@ class BwTree
   /**
    * @brief Search a leftmost leaf node in this tree.
    *
-   * @return a stack of traversed nodes.
+   * @return A stack of traversed nodes.
    */
   [[nodiscard]]
   auto
@@ -975,10 +989,11 @@ class BwTree
   /**
    * @brief Load a head of a delta chain in a given logical node.
    *
-   * This function waits for other threads if the given logical node in SMOs.
+   * This function waits for other threads if the given logical node is in
+   * SMOs.
    *
-   * @param pid the page ID of a target node.
-   * @return a head of a delta chain.
+   * @param pid The page ID of a target node.
+   * @return A head of a delta chain.
    */
   auto
   LoadValidHead(         //
@@ -999,9 +1014,9 @@ class BwTree
   /**
    * @brief Get the head pointer of a logical node.
    *
-   * @param key a search key.
-   * @param stack a stack of traversed nodes.
-   * @return the head of this logical node.
+   * @param key A search key.
+   * @param stack A stack of traversed nodes.
+   * @return The head of this logical node.
    */
   auto
   GetHead(  //
@@ -1026,13 +1041,14 @@ class BwTree
   }
 
   /**
-   * @brief Search a record with a given key in a leaf node and copy its payload.
+   * @brief Search a record with a given key in a leaf node and copy its
+   * payload.
    *
-   * @param[in] key a search key.
-   * @param[in,out] stack a stack of traversed nodes.
-   * @param[out] out a buffer for storing a read payload (ignored if nullptr).
-   * @retval true if the key exists.
-   * @retval false otherwise.
+   * @param[in] key A search key.
+   * @param[in,out] stack A stack of traversed nodes.
+   * @param[out] out A buffer for storing a read payload (ignored if nullptr).
+   * @retval true If the key exists.
+   * @retval false Otherwise.
    */
   auto
   ReadPayload(  //
@@ -1075,11 +1091,12 @@ class BwTree
   /**
    * @brief Get the head pointer of a logical node and check key existence.
    *
-   * @param[in] key a search key.
-   * @param[in,out] stack a stack of traversed nodes.
-   * @param[out] out a buffer for storing an existing payload (ignored if nullptr).
-   * @retval 1st: the head of this logical node.
-   * @retval 2nd: key existence.
+   * @param[in] key A search key.
+   * @param[in,out] stack A stack of traversed nodes.
+   * @param[out] out A buffer for storing an existing payload (ignored if
+   * nullptr).
+   * @return A pair of the head of this logical node and the existence of the
+   * key (`kRecordFound` or `kRecordNotFound`).
    */
   auto
   GetHeadWithKeyCheck(  //
@@ -1130,11 +1147,11 @@ class BwTree
   /**
    * @brief Perform consolidation for scanning.
    *
-   * @param node a node page to store records.
-   * @param begin_key a search key.
-   * @param closed a flag for indicating closed/open-interval.
-   * @param stack a stack of traversed nodes.
-   * @return the begin position for scanning.
+   * @param node A node page to store records.
+   * @param begin_key A search key.
+   * @param closed A flag for indicating closed/open-interval.
+   * @param stack A stack of traversed nodes.
+   * @return The begin position for scanning.
    */
   auto
   ConsolidateForScan(  //
@@ -1162,11 +1179,11 @@ class BwTree
   /**
    * @brief Perform scanning with a given sibling node.
    *
-   * @param sib_pid the page ID of a sibling node.
-   * @param node a node page to store records.
-   * @param begin_key a begin key (i.e., the highest key of the previous node).
-   * @param end_key an optional end key for scanning.
-   * @return the next iterator for scanning.
+   * @param sib_pid The page ID of a sibling node.
+   * @param node A node page to store records.
+   * @param begin_key A begin key (i.e., the highest key of the previous node).
+   * @param end_key An optional end key for scanning.
+   * @return The next iterator for scanning.
    */
   auto
   SiblingScan(  //
@@ -1195,6 +1212,7 @@ class BwTree
   /**
    * @brief Create a temporary array for sorting delta records.
    *
+   * @return An array of records (with key buffers for variable-length keys).
    */
   static auto
   CreateTempRecords()  //
@@ -1218,9 +1236,9 @@ class BwTree
    *
    * This function will perform splitting/merging if needed.
    *
-   * @tparam NodeT a class of target nodes.
-   * @param head a head delta record of a target delta chain.
-   * @param stack a stack of traversed nodes.
+   * @tparam NodeT A class of target nodes.
+   * @param head A head delta record of a target delta chain.
+   * @param stack A stack of traversed nodes.
    */
   template <class NodeT>
   void
@@ -1259,11 +1277,11 @@ class BwTree
   /**
    * @brief Consolidate a given node.
    *
-   * @tparam NodeT a class of target nodes.
-   * @param[in] head the head pointer of a target node.
-   * @param[out] new_node a consolidated node (or a split-left node).
-   * @param[out] r_node a split-right node if splitting is needed.
-   * @return the status of a consolidation result.
+   * @tparam NodeT A class of target nodes.
+   * @param[in] head The head pointer of a target node.
+   * @param[out] new_node A consolidated node (or a split-left node).
+   * @param[out] r_node A split-right node if splitting is needed.
+   * @return The status of a consolidation result.
    */
   template <class NodeT>
   auto
@@ -1291,13 +1309,13 @@ class BwTree
   /**
    * @brief Consolidate given nodes and delta records.
    *
-   * @tparam NodeT a class of nodes to be consolidated.
-   * @param[out] new_node a consolidated node (or a split-left node).
-   * @param[out] r_node a split-right node if splitting is needed.
-   * @param[in] nodes the set of base nodes to be consolidated.
-   * @param[in] arr insert/modify/delete-delta records.
+   * @tparam NodeT A class of nodes to be consolidated.
+   * @param[out] new_node A consolidated node (or a split-left node).
+   * @param[out] r_node A split-right node if splitting is needed.
+   * @param[in] nodes The set of base nodes to be consolidated.
+   * @param[in] arr Insert/modify/delete-delta records.
    * @param[in] new_rec_num The number of delta records.
-   * @param[in] do_split a flag for splitting a node.
+   * @param[in] do_split A flag for splitting a node.
    */
   template <class NodeT>
   void
@@ -1373,10 +1391,10 @@ class BwTree
   /**
    * @brief Try splitting a target node.
    *
-   * @tparam NodeT a class of split nodes.
-   * @param l_node a split-left node to be updated.
-   * @param r_node a split-right node to be inserted to this tree.
-   * @param stack a stack of traversed nodes.
+   * @tparam NodeT A class of split nodes.
+   * @param l_node A split-left node to be updated.
+   * @param r_node A split-right node to be inserted to this tree.
+   * @param stack A stack of traversed nodes.
    */
   template <class NodeT>
   void
@@ -1420,10 +1438,10 @@ class BwTree
   /**
    * @brief Perform splitting a root node.
    *
-   * @param entry_d an insert-entry delta record.
-   * @param old_pid a logical node ID of an old root node.
-   * @retval true if splitting succeeds.
-   * @retval false otherwise.
+   * @param entry_d An insert-entry delta record.
+   * @param old_pid A logical node ID of an old root node.
+   * @retval true If splitting succeeds.
+   * @retval false Otherwise.
    */
   auto
   TryRootSplit(  //
@@ -1443,10 +1461,10 @@ class BwTree
   /**
    * @brief Try merging the right sibling of a given node.
    *
-   * @tparam NodeT a class of target nodes.
-   * @param head the head of the left node.
-   * @param l_node a consolidated left node.
-   * @param stack a stack of traversed nodes.
+   * @tparam NodeT A class of target nodes.
+   * @param head The head of the left node.
+   * @param l_node A consolidated left node.
+   * @param stack A stack of traversed nodes.
    */
   template <class NodeT>
   void
@@ -1531,11 +1549,13 @@ class BwTree
   }
 
   /**
-   * @brief Abort merging by installing an abort-merge delta into a reserved node.
+   * @brief Abort merging by installing an abort-merge delta into a reserved
+   * node.
    *
-   * @tparam NodeT a class of target nodes.
-   * @param diff the usage of the right sibling added by the reserve-merge delta.
-   * @param stack a stack of traversed nodes whose top is the reserved node.
+   * @tparam NodeT A class of target nodes.
+   * @param diff The usage of the right sibling added by the reserve-merge
+   * delta.
+   * @param stack A stack of traversed nodes whose top is the reserved node.
    */
   template <class NodeT>
   void
@@ -1556,14 +1576,16 @@ class BwTree
   /**
    * @brief Delete the index-entry of a removed node from its parent logically.
    *
-   * @param removed_node a consolidated node to be removed.
-   * @param removed_pid the page ID of the removed node.
-   * @param merged_pid the page ID of the left node that merges the removed node.
-   * @param del_key the lowest key of the removed node.
-   * @param stack a stack of traversed nodes.
-   * @retval true if the index-entry is deleted.
-   * @retval false if the parent does not have the index-entry or it is the lowest key
-   * of the parent (i.e., the removed node is leftmost in its parent).
+   * @param removed_node A consolidated node to be removed.
+   * @param removed_pid The page ID of the removed node.
+   * @param merged_pid The page ID of the left node that merges the removed
+   * node.
+   * @param del_key The lowest key of the removed node.
+   * @param stack A stack of traversed nodes.
+   * @retval true If the index-entry is deleted.
+   * @retval false If the parent does not have the index-entry or it is the
+   * lowest key of the parent (i.e., the removed node is leftmost in its
+   * parent).
    */
   auto
   TryDeleteIndexEntry(  //
@@ -1596,11 +1618,14 @@ class BwTree
   }
 
   /**
-   * @param head the head of a valid parent node.
-   * @param key a separator key to be searched.
-   * @param child the page ID of a child node.
-   * @retval true if the parent has a live and deletable index-entry for the child.
-   * @retval false otherwise.
+   * @brief Check whether a parent node has a live index-entry for a child.
+   *
+   * @param head The head of a valid parent node.
+   * @param key A separator key to be searched.
+   * @param child The page ID of a child node.
+   * @retval true If the parent has a live and deletable index-entry for the
+   * child.
+   * @retval false Otherwise.
    */
   auto
   HasIndexEntry(  //
@@ -1633,10 +1658,10 @@ class BwTree
   /**
    * @brief Collect the child nodes of a given inner node.
    *
-   * @param head the head of a delta chain in an inner node.
-   * @param[out] pids a container for storing the page IDs of child nodes.
-   * @note Logically deleted index-entries hide removed nodes, which have been already
-   * released by GC.
+   * @param head The head of a delta chain in an inner node.
+   * @param[out] pids A container for storing the page IDs of child nodes.
+   * @note Logically deleted index-entries hide removed nodes, which have been
+   * already released by GC.
    */
   void
   CollectChildren(  //
@@ -1681,14 +1706,14 @@ class BwTree
   /**
    * @brief Bulkload specified key/payload pairs with a single thread.
    *
-   * Note that this function does not create a root node. The main process must create a
-   * root node by using the nodes constructed by this function.
+   * Note that this function does not create a root node. The main process must
+   * create a root node by using the nodes constructed by this function.
    *
-   * @tparam Entry a container of a key/payload pair.
-   * @param iter the begin position of target records.
-   * @param n the number of entries to be bulkloaded.
-   * @retval 1st: the height of a constructed tree.
-   * @retval 2nd: constructed nodes in the top layer.
+   * @tparam Entry A container of a key/payload pair.
+   * @param iter The begin position of target records.
+   * @param n The number of entries to be bulkloaded.
+   * @retval 1st: The height of a constructed tree.
+   * @retval 2nd: Constructed nodes in the top layer.
    */
   template <class Entry>
   auto
@@ -1713,11 +1738,11 @@ class BwTree
   /**
    * @brief Construct nodes based on given entries.
    *
-   * @tparam Entry a container of a key/payload pair.
-   * @param iter the begin position of target records.
-   * @param n the number of entries to be bulkloaded.
-   * @param is_inner a flag for indicating inner nodes.
-   * @return constructed nodes.
+   * @tparam Entry A container of a key/payload pair.
+   * @param iter The begin position of target records.
+   * @param n The number of entries to be bulkloaded.
+   * @param is_inner A flag for indicating inner nodes.
+   * @return Constructed nodes.
    */
   template <class Entry>
   auto
@@ -1752,9 +1777,9 @@ class BwTree
   /**
    * @brief Verify a given page size.
    *
-   * @param page_size the page size for each node.
-   * @return the verified page size.
-   * @throws std::invalid_argument if the page size is invalid.
+   * @param page_size The page size for each node.
+   * @return The verified page size.
+   * @throws std::invalid_argument If the page size is invalid.
    * @note This function is called in the member initializer list so that the
    * page size is verified before initializing the other members.
    */
@@ -1794,31 +1819,33 @@ class BwTree
    * Internal member variables
    *##########################################################################*/
 
-  /// the page size for each node.
+  /// @brief The page size for each node.
   const uint32_t page_size_{};
 
-  /// the number of delta records for invoking consolidation.
+  /// @brief The number of delta records for invoking consolidation.
   const size_t delta_threshold_{GetDeltaRecordThreshold(page_size_)};
 
-  /// the size threshold for invoking a merge-operation.
+  /// @brief The size threshold for invoking a merge-operation.
   const size_t min_node_size_{GetMinNodeSize(page_size_)};
 
-  /// the maximum byte usage of merged nodes (without a header).
+  /// @brief The maximum byte usage of merged nodes (without a header).
   const size_t max_merged_size_{GetMaxMergedSize(page_size_)};
 
-  /// the maximum byte usage of nodes (without a header) for invoking a split-operation.
+  /// @brief The maximum byte usage of nodes (without a header) for invoking a
+  /// split-operation.
   const size_t max_usage_{page_size_ - NodeHeader::kHeaderLen};
 
-  /// a root node of this Bw-tree.
+  /// @brief The page ID of the root node of this Bw-tree.
   std::atomic_uint64_t root_{};
 
-  /// a table to map logical IDs with physical pointers.
+  /// @brief A table to map logical IDs with physical pointers.
   MappingTable mapping_table_{page_size_};
 
-  /// a garbage collector of base nodes and delta records.
+  /// @brief A garbage collector of base nodes and delta records.
   NodeGC gc_{};
 
-  /// a thread-local delta-record page to reuse (only for fixed-length keys/payloads)
+  /// @brief A thread-local delta-record page to reuse (only for fixed-length
+  /// keys/payloads).
   inline static thread_local std::unique_ptr<void, std::function<void(void*)>>  //
       tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};          // NOLINT
 };

@@ -34,8 +34,8 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for representing leaf nodes in Bw-tree.
  *
- * @tparam Key a target key class.
- * @tparam Comp a comparator class for keys.
+ * @tparam Key A target key class.
+ * @tparam Comp A comparator class for keys.
  */
 template <class Key, class Comp>
 class LeafNode : public NodeHeader<Key, Comp>
@@ -64,9 +64,9 @@ class LeafNode : public NodeHeader<Key, Comp>
   /**
    * @brief Construct an empty leaf node.
    *
-   * @param page_size the page size of this node.
-   * @param leftmost a flag for indicating leftmost nodes.
-   * @param level the level where this node is (must be zero).
+   * @param page_size The page size of this node.
+   * @param leftmost A flag for indicating leftmost nodes.
+   * @param level The level where this node is (must be zero).
    */
   constexpr explicit LeafNode(  //
       const size_t page_size,
@@ -96,9 +96,9 @@ class LeafNode : public NodeHeader<Key, Comp>
   /**
    * @brief Copy a payload in a target record into a given buffer.
    *
-   * @param pos the position of a target record.
-   * @param out an output buffer that has sufficient capacity.
-   * @return the length of the copied payload.
+   * @param pos The position of a target record.
+   * @param out An output buffer that has sufficient capacity.
+   * @return The length of the copied payload.
    */
   auto
   CopyPayload(  //
@@ -113,10 +113,9 @@ class LeafNode : public NodeHeader<Key, Comp>
   }
 
   /**
-   * @tparam T a class of a target payload.
-   * @param pos the position of a target record.
-   * @retval 1st: a key in a target record.
-   * @retval 2nd: a payload in a target record.
+   * @tparam T A class of a target payload.
+   * @param pos The position of a target record.
+   * @return A pair of the key and payload in a target record.
    */
   template <class T>
   [[nodiscard]]
@@ -134,11 +133,12 @@ class LeafNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @brief Get the end position of records for scanning and check it has been finished.
+   * @brief Get the end position of records for scanning and check whether
+   * scanning has finished.
    *
-   * @param end_key a pair of a target key and its closed/open-interval flag.
-   * @retval 1st: true if this node is end of scanning.
-   * @retval 2nd: the end position for scanning.
+   * @param end_key A pair of a target key and its closed/open-interval flag.
+   * @return A pair of a flag for indicating the end of scanning and the end
+   * position for scanning.
    */
   [[nodiscard]]
   auto
@@ -164,9 +164,9 @@ class LeafNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @param end_key a pair of a target key and its closed/open-interval flag.
-   * @retval true if this node is a rightmost node for the given key.
-   * @retval false otherwise.
+   * @param end_key A pair of a target key and its closed/open-interval flag.
+   * @retval true If this node is a rightmost node for the given key.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto

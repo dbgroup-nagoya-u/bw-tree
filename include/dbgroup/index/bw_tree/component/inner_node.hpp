@@ -30,11 +30,11 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for representing inner nodes in Bw-tree.
  *
- * NOTE: the first record has a lowest key (i.e., a separator key in its parent node),
- * and the first record in the leftmost node does not have a key.
+ * Note that the first record has a lowest key (i.e., a separator key in its
+ * parent node), and the first record in the leftmost node does not have a key.
  *
- * @tparam Key a target key class.
- * @tparam Comp a comparator class for keys.
+ * @tparam Key A target key class.
+ * @tparam Comp A comparator class for keys.
  */
 template <class Key, class Comp>
 class InnerNode : public NodeHeader<Key, Comp>
@@ -57,9 +57,9 @@ class InnerNode : public NodeHeader<Key, Comp>
   /**
    * @brief Construct an empty inner node.
    *
-   * @param page_size the page size of this node.
-   * @param leftmost a flag for indicating leftmost nodes.
-   * @param level the level where this node is.
+   * @param page_size The page size of this node.
+   * @param leftmost A flag for indicating leftmost nodes.
+   * @param level The level where this node is.
    */
   constexpr InnerNode(  //
       const size_t page_size,
@@ -72,10 +72,10 @@ class InnerNode : public NodeHeader<Key, Comp>
   /**
    * @brief Construct a new root node.
    *
-   * @tparam DeltaT a class of delta records.
-   * @param entry_d an index-entry delta record for a split-right node.
-   * @param left_pid the page ID of a split-left child.
-   * @param page_size the page size of this node.
+   * @tparam DeltaT A class of delta records.
+   * @param entry_d An index-entry delta record for a split-right node.
+   * @param left_pid The page ID of a split-left child.
+   * @param page_size The page size of this node.
    */
   template <class DeltaT>
   InnerNode(  //
@@ -106,8 +106,8 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @param pos the position of a target record.
-   * @return the page ID of a child node in a target record.
+   * @param pos The position of a target record.
+   * @return The page ID of a child node in a target record.
    */
   [[nodiscard]]
   auto
@@ -119,7 +119,7 @@ class InnerNode : public NodeHeader<Key, Comp>
   }
 
   /**
-   * @return the page ID of the leftmost child node.
+   * @return The page ID of the leftmost child node.
    */
   [[nodiscard]]
   auto
@@ -134,14 +134,15 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @brief Get the position of the index-entry that corresponds to a specified key.
+   * @brief Get the position of the index-entry that corresponds to a specified
+   * key.
    *
-   * The returned entry has the maximum key that is less than (or equal to if `closed`
-   * is true) the specified key.
+   * The returned entry has the maximum key that is less than (or equal to if
+   * `closed` is true) the specified key.
    *
-   * @param key a target key.
-   * @param closed a flag for including the same key.
-   * @return the position of the searched index-entry.
+   * @param key A target key.
+   * @param closed A flag for including the same key.
+   * @return The position of the searched index-entry.
    */
   [[nodiscard]]
   auto
@@ -174,7 +175,7 @@ class InnerNode : public NodeHeader<Key, Comp>
    * Internal constants
    *##########################################################################*/
 
-  /// a flag for indicating leftmost nodes.
+  /// @brief A flag for indicating leftmost nodes.
   static constexpr bool kLeftmost = true;
 };
 

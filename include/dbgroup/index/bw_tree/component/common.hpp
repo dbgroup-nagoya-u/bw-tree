@@ -37,17 +37,25 @@ namespace dbgroup::index::bw_tree::component
  * Internal types
  *############################################################################*/
 
-/// Alias for representing logical page IDs.
+/// @brief Alias for representing logical page IDs.
 using PageID = uint64_t;
 
 /**
- * @brief Internal return codes for representing results of delta-chain traversal.
+ * @brief Internal return codes for representing results of delta-chain
+ * traversal.
  *
  */
 enum ReturnCode {
+  /// @brief The traversal reaches a base node.
   kReachBaseNode = 0,
+
+  /// @brief A delta record has a target record (or index-entry).
   kRecordFound,
+
+  /// @brief A target record has been deleted.
   kRecordNotFound,
+
+  /// @brief A target key is not in this node (i.e., another node has it).
   kKeyIsInSibling,
 };
 
@@ -56,28 +64,54 @@ enum ReturnCode {
  *
  */
 enum DeltaType : uint16_t {
+  /// @brief Not a delta record (i.e., a base node).
   kNotDelta = 0,
+
+  /// @brief An insert delta (or an index-entry delta in inner nodes).
   kInsert,
+
+  /// @brief A modify delta.
   kModify,
+
+  /// @brief A delete delta (or an index-delete delta in inner nodes).
   kDelete,
+
+  /// @brief A remove-node delta for a node merged into its left sibling.
   kRemoveNode,
+
+  /// @brief A merge delta for a node that has merged its right sibling.
   kMerge,
+
+  /// @brief A reserve-merge delta for a node that is merging its right sibling.
   kReserveMerge,
+
+  /// @brief An abort-merge delta for cancelling a reserve-merge delta.
   kAbortMerge,
 };
 
 /**
  * @brief IDs of thread-local buffers for loading variable-length keys.
  *
- * Each ID has its own buffer, and so keys loaded with different IDs do not overwrite
- * each other.
+ * Each ID has its own buffer, and so keys loaded with different IDs do not
+ * overwrite each other.
  */
 enum KeyBufID : size_t {
+  /// @brief A buffer for the lowest keys of base nodes.
   kNodeLowKey = 0,
+
+  /// @brief A buffer for the highest keys of base nodes.
   kNodeHighKey,
+
+  /// @brief A buffer for the record keys of base nodes.
   kNodeRecKey,
+
+  /// @brief A buffer for comparing keys in base nodes.
   kNodeCompKey,
+
+  /// @brief A buffer for the record keys of delta records.
   kDeltaRecKey,
+
+  /// @brief A buffer for comparing keys in delta records.
   kDeltaCompKey,
 };
 
@@ -85,10 +119,10 @@ enum KeyBufID : size_t {
  * Internal constants
  *############################################################################*/
 
-/// bits for cache line alignments.
+/// @brief Bits for cache line alignments.
 constexpr size_t kCacheAlign = kCacheLineSize - 1;
 
-/// the NULL value for uintptr_t
+/// @brief The null value of `uintptr_t`.
 constexpr uintptr_t kNullPtr = 0;
 
 /*############################################################################*
@@ -98,7 +132,8 @@ constexpr uintptr_t kNullPtr = 0;
 /**
  * @brief A struct for representing GC delta pages.
  *
- * @tparam kReuse a flag for reusing pages (only for fixed-length keys/payloads).
+ * @tparam kReuse A flag for reusing pages (only for fixed-length
+ * keys/payloads).
  */
 template <bool kReuse>
 struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarget {
@@ -113,13 +148,13 @@ struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarg
 /**
  * @brief Load a key from a given address.
  *
- * @tparam Key a target key class.
- * @tparam kBufID the ID of a thread-local buffer for variable-length keys.
- * @param addr the address of a target key.
- * @param key_len the length of a target key.
- * @return a loaded key.
- * @note For variable-length keys, the returned key refers to a thread-local buffer, so
- * it is valid until this function is called with the same buffer ID.
+ * @tparam Key A target key class.
+ * @tparam kBufID The ID of a thread-local buffer for variable-length keys.
+ * @param addr The address of a target key.
+ * @param key_len The length of a target key.
+ * @return A loaded key.
+ * @note For variable-length keys, the returned key refers to a thread-local
+ * buffer, so it is valid until this function is called with the same buffer ID.
  */
 template <class Key, KeyBufID kBufID>
 auto
@@ -144,10 +179,10 @@ LoadKey(  //
 /**
  * @brief Store a key into a given address.
  *
- * @tparam Key a target key class.
- * @param addr the destination address.
- * @param key a target key.
- * @param key_len the length of a target key.
+ * @tparam Key A target key class.
+ * @param addr The destination address.
+ * @param key A target key.
+ * @param key_len The length of a target key.
  */
 template <class Key>
 void
@@ -163,6 +198,16 @@ StoreKey(  //
   }
 }
 
+/**
+ * @brief Create a copy of a given object.
+ *
+ * @tparam T A class of a target object.
+ * @param obj A target object.
+ * @param len The length of a target object (only for variable-length data).
+ * @return A copied object.
+ * @note For variable-length data, the returned copy is allocated in the heap,
+ * so it must be released by callers.
+ */
 template <class T>
 inline auto
 DeepCopy(  //

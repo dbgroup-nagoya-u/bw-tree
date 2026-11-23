@@ -29,8 +29,8 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for managing procedures for delta-chains.
  *
- * @tparam DeltaRecord a class of delta records.
- * @tparam Node a class of base nodes.
+ * @tparam DeltaRecord A class of delta records.
+ * @tparam Node A class of base nodes.
  */
 template <class DeltaRecord, class Node>
 class DeltaChain
@@ -52,14 +52,16 @@ class DeltaChain
   /**
    * @brief Traverse a delta-chain to search a child node with a given key.
    *
-   * @param delta the head record in a delta-chain.
-   * @param key a target key to be searched.
-   * @param closed a flag for including the same key.
-   * @param out_ptr an output pointer if needed.
-   * @retval kRecordFound if an index-entry delta (in out_ptr) has a corresponding child.
-   * @retval kReachBaseNode if a base node (in out_ptr) has a corresponding child.
-   * @retval kKeyIsInSibling if the target key is not in this node due to other SMOs
-   * (out_ptr has the page ID of a node to be searched next).
+   * @param delta The head record in a delta-chain.
+   * @param key A target key to be searched.
+   * @param closed A flag for including the same key.
+   * @param out_ptr An output pointer if needed.
+   * @retval kRecordFound If an index-entry/index-delete delta (in out_ptr)
+   * indicates a corresponding child.
+   * @retval kReachBaseNode If a base node (in out_ptr) has a corresponding
+   * child.
+   * @retval kKeyIsInSibling If the target key is not in this node due to other
+   * SMOs (out_ptr has the page ID of a node to be searched next).
    */
   static auto
   SearchChildNode(  //
@@ -126,13 +128,15 @@ class DeltaChain
   /**
    * @brief Traverse a delta-chain to search a record with a given key.
    *
-   * @param delta the head record in a delta-chain.
-   * @param key a target key to be searched.
-   * @param out_ptr an output pointer if needed.
-   * @retval kRecordFound if a delta record (in out_ptr) has the given key.
-   * @retval kReachBaseNode if a base node (in out_ptr) may have the given key.
-   * @retval kKeyIsInSibling if the target key is not in this node due to other SMOs
-   * (out_ptr has the page ID of a node to be searched next).
+   * @param delta The head record in a delta-chain.
+   * @param key A target key to be searched.
+   * @param out_ptr An output pointer if needed.
+   * @retval kRecordFound If a delta record (in out_ptr) has the given key.
+   * @retval kRecordNotFound If a delta record indicates that the given key has
+   * been deleted.
+   * @retval kReachBaseNode If a base node (in out_ptr) may have the given key.
+   * @retval kKeyIsInSibling If the target key is not in this node due to other
+   * SMOs (out_ptr has the page ID of a node to be searched next).
    */
   static auto
   SearchRecord(  //
@@ -198,14 +202,15 @@ class DeltaChain
   }
 
   /**
-   * @brief Traverse a delta-chain to search a live index-entry with a given key.
+   * @brief Traverse a delta-chain to search a live index-entry with a given
+   * key.
    *
-   * @param[in] delta the head record in a valid delta-chain.
-   * @param[in] key a separator key to be searched.
-   * @param[out] out_ptr a delta record or a base node that may have the entry.
-   * @retval kRecordFound if a delta record (in out_ptr) has the given key.
-   * @retval kRecordNotFound if the index-entry has been deleted.
-   * @retval kReachBaseNode if a base node (in out_ptr) may have the given key.
+   * @param[in] delta The head record in a valid delta-chain.
+   * @param[in] key A separator key to be searched.
+   * @param[out] out_ptr A delta record or a base node that may have the entry.
+   * @retval kRecordFound If a delta record (in out_ptr) has the given key.
+   * @retval kRecordNotFound If the index-entry has been deleted.
+   * @retval kReachBaseNode If a base node (in out_ptr) may have the given key.
    */
   static auto
   SearchIndexEntry(  //
@@ -248,14 +253,15 @@ class DeltaChain
   }
 
   /**
-   * @brief Traverse a delta-chain to check this node is valid for modifying this tree.
+   * @brief Traverse a delta-chain to check whether this node is valid for
+   * modifying this tree.
    *
-   * @param delta the head record in a delta-chain.
-   * @param key a target key to be searched.
-   * @param out_ptr an output pointer if needed.
-   * @retval kReachBaseNode if this node is valid for the given key.
-   * @retval kKeyIsInSibling if the target key is not in this node due to other SMOs
-   * (out_ptr has the page ID of a node to be searched next).
+   * @param delta The head record in a delta-chain.
+   * @param key A target key to be searched.
+   * @param out_ptr An output pointer if needed.
+   * @retval kReachBaseNode If this node is valid for the given key.
+   * @retval kKeyIsInSibling If the target key is not in this node due to other
+   * SMOs (out_ptr has the page ID of a node to be searched next).
    */
   static auto
   Validate(  //
@@ -306,11 +312,13 @@ class DeltaChain
   }
 
   /**
-   * @brief Check whether a given node is reserved for merging its right sibling.
+   * @brief Check whether a given node is reserved for merging its right
+   * sibling.
    *
-   * @param delta the head record in a delta-chain.
-   * @retval true if the node is reserved and merging has not been completed yet.
-   * @retval false otherwise.
+   * @param delta The head record in a delta-chain.
+   * @retval true If the node is reserved and merging has not been completed
+   * yet.
+   * @retval false Otherwise.
    */
   static auto
   IsReserved(                    //
@@ -338,9 +346,9 @@ class DeltaChain
   /**
    * @brief Sort delta records for consolidation.
    *
-   * @param delta the head record in a delta-chain.
-   * @param arr a vector for storing sorted records.
-   * @param nodes a vector for storing base nodes and corresponding separator keys.
+   * @param delta The head record in a delta-chain.
+   * @param arr An array for storing sorted records.
+   * @param nodes A vector for storing base nodes (including merged ones).
    * @return The number of delta records.
    */
   static auto
@@ -383,12 +391,15 @@ class DeltaChain
    *##########################################################################*/
 
   /**
-   * @param delta a reserve-merge delta.
-   * @param key a target key to be searched.
-   * @param aborted a flag for indicating an abort-merge delta above.
-   * @retval true if a target key is in the reserved range of an ongoing merge.
-   * @retval false otherwise.
-   * @note A reserve-merge delta is always installed on a consolidated base node.
+   * @brief Check whether a search must wait for an ongoing merge.
+   *
+   * @param delta A reserve-merge delta.
+   * @param key A target key to be searched.
+   * @param aborted A flag for indicating an abort-merge delta above.
+   * @retval true If a target key is in the reserved range of an ongoing merge.
+   * @retval false Otherwise.
+   * @note A reserve-merge delta is always installed on a consolidated base
+   * node.
    */
   static auto
   WaitMerging(  //
@@ -401,8 +412,10 @@ class DeltaChain
   }
 
   /**
-   * @param page a page that has reached the end of a delta chain.
-   * @return the base node of a delta chain.
+   * @brief Cast a given page to a base node.
+   *
+   * @param page A page that has reached the end of a delta chain.
+   * @return The base node of a delta chain.
    */
   static constexpr auto
   AsNode(                       //

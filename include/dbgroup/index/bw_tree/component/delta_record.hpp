@@ -40,11 +40,12 @@ namespace dbgroup::index::bw_tree::component
 /**
  * @brief A class for representing delta records in Bw-tree.
  *
- * NOTE: this class fills a page from top to bottom (key => payload => highest key),
- * and each delta record has a variable length (see `GetDeltaSize` functions).
+ * Note that this class fills a page from top to bottom (key => payload =>
+ * highest key), and each delta record has a variable length (see
+ * `GetDeltaSize` functions).
  *
- * @tparam Key a target key class.
- * @tparam Comp a comparator class for keys.
+ * @tparam Key_t A target key class.
+ * @tparam Comp_t A comparator class for keys.
  */
 template <class Key_t, class Comp_t>
 class DeltaRecord : public PageHeader<Key_t, Comp_t>
@@ -75,7 +76,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *
    */
   struct Record {
+    /// @brief The key of a delta record.
     Key key;
+
+    /// @brief The address of a delta record.
     const DeltaRecord* ptr;
   };
 
@@ -83,7 +87,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Public constants
    *##########################################################################*/
 
-  /// Header length in bytes.
+  /// @brief Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(Metadata);
 
   /*##########################################################################*
@@ -93,12 +97,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Construct a new delta record for inserting/modifying a record.
    *
-   * @param delta_type an insert or modify delta.
-   * @param key a key to be inserted.
-   * @param key_len the length of a key.
-   * @param payload the address of a payload to be inserted.
-   * @param pay_len the length of a payload.
-   * @note The page of this record must have `GetDeltaSize(key_len, pay_len)` bytes.
+   * @param delta_type An insert or modify delta.
+   * @param key A key to be inserted.
+   * @param key_len The length of a key.
+   * @param payload The address of a payload to be inserted.
+   * @param pay_len The length of a payload.
+   * @note The page of this record must have `GetDeltaSize(key_len, pay_len)`
+   * bytes.
    */
   DeltaRecord(  //
       const DeltaType delta_type,
@@ -116,8 +121,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Construct a new delta record for deleting a record.
    *
-   * @param key a key to be deleted.
-   * @param key_len the length of a key.
+   * @param key A key to be deleted.
+   * @param key_len The length of a key.
    * @note The page of this record must have `GetDeltaSize(key_len, 0)` bytes.
    */
   DeltaRecord(  //
@@ -134,15 +139,18 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @brief Construct a new delta record for insert-entry/delete-entry/merging a node.
+   * @brief Construct a new delta record for insert-entry/delete-entry/merging a
+   * node.
    *
-   * @param d_type an insert-entry, delete-entry, or merge delta.
-   * @param r_node a split/removed/merged right node.
-   * @param pid the page ID of a split right node, the page ID of the left node that
-   * merges a removed node, or the address of a merged node for merge deltas.
+   * @param d_type An insert-entry, delete-entry, or merge delta.
+   * @param r_node A split/removed/merged right node.
+   * @param pid The page ID of a split right node, the page ID of the left node
+   * that merges a removed node, or the address of a merged node for merge
+   * deltas.
    * @note The page of this record must have `GetDeltaSize(r_node)` bytes.
-   * @note An index-delete delta keeps the page ID of the left (merging) node so that
-   * searches for the removed range are directly redirected to the left node.
+   * @note An index-delete delta keeps the page ID of the left (merging) node so
+   * that searches for the removed range are directly redirected to the left
+   * node.
    */
   DeltaRecord(  //
       const DeltaType d_type,
@@ -166,11 +174,12 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @brief Construct a new delta record for removing a node or reserving merging.
+   * @brief Construct a new delta record for removing a node or reserving
+   * merging.
    *
-   * @param d_type a remove-node or reserve-merge delta.
-   * @param level the level of a target node.
-   * @param l_pid the page ID of the left sibling (i.e., merging) node.
+   * @param d_type A remove-node or reserve-merge delta.
+   * @param level The level of a target node.
+   * @param l_pid The page ID of the left sibling (i.e., merging) node.
    * @note The page of this record must have `GetDeltaSize()` bytes.
    */
   DeltaRecord(  //
@@ -186,8 +195,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Construct a new delta record for aborting merging.
    *
-   * @param d_type an abort-merge delta.
-   * @param level the level of a target node.
+   * @param d_type An abort-merge delta.
+   * @param level The level of a target node.
    * @note The page of this record must have `GetDeltaSize()` bytes.
    */
   DeltaRecord(  //
@@ -214,9 +223,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @param key_len the length of a key.
-   * @param pay_len the length of a payload (zero for delete-deltas).
-   * @return the size of a delta record in the leaf level.
+   * @param key_len The length of a key.
+   * @param pay_len The length of a payload (zero for delete-deltas).
+   * @return The size of a delta record in the leaf level.
    */
   [[nodiscard]]
   static constexpr auto
@@ -229,8 +238,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @param node a target node.
-   * @return the size of an index-entry/merge/index-delete delta record for a node.
+   * @param node A target node.
+   * @return The size of an index-entry/merge/index-delete delta record for a
+   * node.
    */
   [[nodiscard]]
   static constexpr auto
@@ -242,7 +252,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return the size of a remove-node/reserve-merge/abort-merge delta record.
+   * @return The size of a remove-node/reserve-merge/abort-merge delta record.
    */
   [[nodiscard]]
   static constexpr auto
@@ -253,8 +263,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @tparam Payload a class of payloads.
-   * @return the maximum size of delta records in bytes.
+   * @tparam Payload A class of payloads.
+   * @return The maximum size of delta records in bytes.
    */
   template <class Payload>
   [[nodiscard]]
@@ -274,10 +284,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @param threshold the number of delta records for invoking consolidation.
-   * @param max_usage the maximum byte usage of nodes (without a header).
-   * @retval true if this delta chain should be consolidated.
-   * @retval false otherwise.
+   * @param threshold The number of delta records for invoking consolidation.
+   * @param max_usage The maximum byte usage of nodes (without a header).
+   * @retval true If this delta chain should be consolidated.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   constexpr auto
@@ -290,9 +300,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @param max_usage the maximum byte usage of nodes (without a header).
-   * @retval true if threads should wait for other threads performing SMOs.
-   * @retval false otherwise.
+   * @param max_usage The maximum byte usage of nodes (without a header).
+   * @retval true If threads should wait for other threads performing SMOs.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   constexpr auto
@@ -304,8 +314,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @retval 1st: the data usage of this node.
-   * @retval 2nd: the number of delta records in this node.
+   * @return A pair of the data usage of the base node and the number of delta
+   * records in this node.
    */
   [[nodiscard]]
   constexpr auto
@@ -323,8 +333,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Get the next pointer of a delta record or a base node.
    *
-   * @tparam T an expected class to be loaded.
-   * @return a pointer to the next object.
+   * @tparam T An expected class to be loaded.
+   * @return A pointer to the next object.
    */
   template <class T = DeltaRecord*>
   [[nodiscard]]
@@ -338,7 +348,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Update the delta-modification type of this record with a given one.
    *
-   * @param type a modification type to be updated.
+   * @param type A modification type to be updated.
    */
   void
   SetDeltaType(  //
@@ -350,8 +360,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Set a given pointer as the next one.
    *
-   * @param next a pointer to be set as the next one.
-   * @param diff the difference in node usage.
+   * @param next A pointer to be set as the next one.
+   * @param diff The difference in node usage.
    */
   void
   SetNext(  //
@@ -368,7 +378,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @return the length of a key in this record.
+   * @return The length of a key in this record.
    */
   [[nodiscard]]
   constexpr auto
@@ -379,8 +389,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return a key in this record.
-   * @note For variable-length keys, the returned key refers to a thread-local buffer.
+   * @return A key in this record.
+   * @note For variable-length keys, the returned key refers to a thread-local
+   * buffer.
    */
   [[nodiscard]]
   auto
@@ -391,8 +402,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @tparam T a class of expected payloads.
-   * @return a payload in this record.
+   * @tparam T A class of expected payloads.
+   * @return A payload in this record.
    */
   template <class T = void*>
   [[nodiscard]]
@@ -408,8 +419,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Copy a payload in this record into a given buffer.
    *
-   * @param out an output buffer that has sufficient capacity.
-   * @return the length of the copied payload.
+   * @param out An output buffer that has sufficient capacity.
+   * @return The length of the copied payload.
    */
   auto
   CopyPayload(          //
@@ -422,7 +433,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return metadata of an embedded record.
+   * @return Metadata of an embedded record.
    */
   [[nodiscard]]
   constexpr auto
@@ -433,7 +444,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return the address of an embedded record.
+   * @return The address of an embedded record.
    */
   [[nodiscard]]
   constexpr auto
@@ -448,9 +459,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @param key a target key to be compared.
-   * @retval true if the key of this record is the same as a given one.
-   * @retval false otherwise.
+   * @param key A target key to be compared.
+   * @retval true If the key of this record is the same as a given one.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
@@ -463,12 +474,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @brief
+   * @brief Check whether a given key is in the key range of this record.
    *
-   * @param key
-   * @param closed
-   * @retval true
-   * @retval false
+   * @param key A target key to be compared.
+   * @param closed A flag for including the lowest key.
+   * @retval true If the key is in the range (the highest key is always
+   * excluded).
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
@@ -488,9 +500,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @param key a target key to be compared.
-   * @retval true if a given key is greater than or equal to the highest key.
-   * @retval false otherwise.
+   * @brief Check whether a given key is beyond the key range of this record.
+   *
+   * @param key A target key to be compared.
+   * @retval true If a given key is greater than or equal to the highest key.
+   * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
@@ -512,7 +526,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Insert this delta record to a given container.
    *
-   * @param arr a set of records to be inserted this delta record.
+   * @param arr An array of sorted records into which this record is inserted.
    * @param[in,out] count The number of delta records.
    */
   void
@@ -552,13 +566,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Internal constants
    *##########################################################################*/
 
-  /// the level of leaf nodes.
+  /// @brief The level of leaf nodes.
   static constexpr size_t kLeafLevel = 0;
 
-  /// the length of child pointers.
+  /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
-  /// @brief
+  /// @brief A comparator for keys.
   static constexpr Comp kLess{};
 
   /*##########################################################################*
@@ -566,8 +580,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @param meta metadata of a corresponding record.
-   * @return an address of a target key.
+   * @param meta Metadata of a corresponding record.
+   * @return An address of a target key.
    */
   [[nodiscard]]
   constexpr auto
@@ -579,7 +593,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return an address of the payload of an embedded record.
+   * @return An address of the payload of an embedded record.
    */
   [[nodiscard]]
   constexpr auto
@@ -592,8 +606,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /**
    * @brief Copy the highest key of a given node.
    *
-   * @param offset an offset to the highest key.
-   * @param node a node that has a highest key.
+   * @param offset An offset to the highest key.
+   * @param node A node that has a highest key.
    */
   void
   SetHighKey(  //
@@ -612,13 +626,14 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Internal member variables
    *##########################################################################*/
 
-  /// metadata of an embedded record.
+  /// @brief Metadata of an embedded record.
   Metadata meta_{};
 
-  /// metadata of a highest key (only for index-entry/index-delete/merge deltas).
+  /// @brief Metadata of a highest key (only for index-entry/index-delete/merge
+  /// deltas).
   Metadata high_meta_{};
 
-  /// an actual data block for records.
+  /// @brief An actual data block for records.
   std::byte data_block_[0];
 };
 

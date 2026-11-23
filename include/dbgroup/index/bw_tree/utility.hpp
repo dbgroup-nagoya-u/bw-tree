@@ -30,15 +30,17 @@ namespace dbgroup::index::bw_tree
  * Global constants
  *############################################################################*/
 
-/// the default time interval for garbage collection [ms].
+/// @brief The default time interval for garbage collection [ms].
 constexpr size_t kDefaultGCTime = 10;
 
-/// the default number of worker threads for garbage collection.
+/// @brief The default number of worker threads for garbage collection.
 constexpr size_t kDefaultGCThreadNum = 1;
 
 /**
- * @param val a target value.
- * @return the binary logarithm of a given value.
+ * @brief Compute the binary logarithm of a given value.
+ *
+ * @param val A target value.
+ * @return The binary logarithm of a given value (rounded down).
  */
 constexpr auto
 Log2(                  //
@@ -53,25 +55,27 @@ Log2(                  //
  * Tuning parameters for Bw-tree
  *############################################################################*/
 
-/// The default page size of each node.
+/// @brief The default page size of each node.
 constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
 
-/// Waiting for other threads if the number of delta records exceeds this threshold.
+/// @brief The maximum number of delta records in a chain (threads wait for
+/// other threads if a chain reaches this threshold).
 constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
-/// The maximum size of variable-length data
+/// @brief The maximum size of variable-length data.
 constexpr size_t kMaxVarDataSize = BW_TREE_MAX_VARIABLE_DATA_SIZE;
 
-/// The maximum number of retries for preventing busy loops.
+/// @brief The maximum number of retries for preventing busy loops.
 constexpr size_t kRetryNum = BW_TREE_RETRY_THRESHOLD;
 
-/// A sleep time for preventing busy loops [us].
+/// @brief A sleep time for preventing busy loops [us].
 constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
 
 /**
- * @param page_size the page size of nodes.
- * @return the number of delta records for invoking consolidation.
- * @note `BW_TREE_DELTA_RECORD_NUM_THRESHOLD` can be an expression of `page_size`.
+ * @param page_size The page size of nodes.
+ * @return The number of delta records for invoking consolidation.
+ * @note `BW_TREE_DELTA_RECORD_NUM_THRESHOLD` can be an expression of
+ * `page_size`.
  */
 constexpr auto
 GetDeltaRecordThreshold(                      //
@@ -82,8 +86,8 @@ GetDeltaRecordThreshold(                      //
 }
 
 /**
- * @param page_size the page size of nodes.
- * @return the size threshold for invoking a merge-operation.
+ * @param page_size The page size of nodes.
+ * @return The size threshold for invoking a merge-operation.
  * @note `BW_TREE_MIN_NODE_SIZE` can be an expression of `page_size`.
  */
 constexpr auto
@@ -95,8 +99,8 @@ GetMinNodeSize(                               //
 }
 
 /**
- * @param page_size the page size of nodes.
- * @return the maximum size of a merged node.
+ * @param page_size The page size of nodes.
+ * @return The maximum size of a merged node.
  * @note `BW_TREE_MAX_MERGED_SIZE` can be an expression of `page_size`.
  */
 constexpr auto
