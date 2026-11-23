@@ -1197,17 +1197,20 @@ class BwTree
    *
    */
   static auto
-  CreateTempRecords()
+  CreateTempRecords()  //
+      -> std::array<Record, kMaxDeltaRecordNum>
   {
-    thread_local std::array<Record, kMaxDeltaRecordNum> arr;
     if constexpr (IsVarLenData<Key>()) {
+      thread_local std::array<Record, kMaxDeltaRecordNum> arr;
       alignas(alignof(KeyWOPtr)) thread_local std::byte tls_keys[kMaxKeyLen * kMaxDeltaRecordNum];
       auto* addr = static_cast<void*>(&tls_keys);
       for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
         arr[i].key = reinterpret_cast<Key>(ShiftAddr(addr, i * kMaxVarDataSize));
       }
+      return arr;
+    } else {
+      return {};
     }
-    return arr;
   }
 
   /**

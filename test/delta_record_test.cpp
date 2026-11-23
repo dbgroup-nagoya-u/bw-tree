@@ -16,9 +16,13 @@
 
 // C++ standard libraries
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 // external libraries
@@ -171,12 +175,12 @@ class DeltaRecordFixture : public testing::Test
   }
 
   static auto
-  CreateTempRecords()
+  CreateTempRecords()  //
+      -> std::array<Record, kMaxDeltaRecordNum>
   {
-    thread_local std::array<Record, kMaxDeltaRecordNum> arr;
-
     if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
+      thread_local std::array<Record, kMaxDeltaRecordNum> arr;
+      thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
           page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
                ::dbgroup::memory::Release<KeyWOPtr>};
 
@@ -184,9 +188,10 @@ class DeltaRecordFixture : public testing::Test
       for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
         arr[i].key = reinterpret_cast<Key>(ShiftAddr(top_addr, i * kMaxVarDataSize));
       }
+      return arr;
+    } else {
+      return {};
     }
-
-    return arr;
   }
 
   /*##########################################################################*
