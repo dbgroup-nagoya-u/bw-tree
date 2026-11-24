@@ -262,59 +262,29 @@ class BwTree
    * Public write APIs
    *##########################################################################*/
 
-// disabled until updating to the latest APIs
-#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /**
    * @brief Write (i.e., put) a given key/payload pair.
    *
-   * This function always overwrites a payload and can be optimized for that
-   * purpose; the procedure may omit the key uniqueness check.
-   *
    * @param key A target key.
+   * @param key_len The length of a target key.
    * @param payload A target payload.
-   * @param key_len The length of the target key.
-   * @param pay_len The length of the target payload.
-   * @return kSuccess.
+   * @param pay_len The length of a target payload.
+   * @param merger A function for merging payloads when the key exists (ignored
+   * if nullptr).
+   * @note This function is the same as `Upsert` because a delta-chain must be
+   * traversed to compute the usage of a node regardless of uniqueness checks.
    */
-  auto
+  void
   Write(  //
       const Key& key,
+      const size_t key_len,
       const Payload& payload,
-      const size_t key_len = sizeof(Key),
-      [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
-      -> ReturnCode
+      const size_t pay_len,
+      Merger<Payload, Payload> merger = nullptr)
   {
-    const auto guard = gc_.CreateEpochGuard();
-
-    // traverse to a target leaf node
-    auto&& stack = SearchLeafNode(key, kClosed);
-
-    // insert a delta record
-    const auto rec_len = key_len + kPayLen + kMetaLen;
-    auto* write_d = new (GetRecPage()) Delta{DeltaType::kInsert, key, key_len, payload};
-    while (true) {
-      // check whether the target node includes incomplete SMOs
-      auto [head, rc] = GetHeadWithKeyCheck(key, stack);
-      if (rc == DeltaRC::kRecordFound) {
-        write_d->SetDeltaType(DeltaType::kModify);
-        write_d->SetNext(head, 0);
-      } else {
-        write_d->SetDeltaType(DeltaType::kInsert);
-        write_d->SetNext(head, rec_len);
-      }
-
-      // try to insert the delta record
-      if (mapping_table_.CAS(stack.back(), head, write_d)) break;
-    }
-
-    if (write_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-      TrySMOs(write_d, stack);
-    }
-
-    return kSuccess;
+    Upsert(key, key_len, payload, pay_len, nullptr, merger);
   }
 
-#endif
   /**
    * @brief Insert or update a given key/payload pair.
    *
