@@ -26,7 +26,6 @@
 #include <new>
 #include <stdexcept>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 // our libraries
@@ -352,13 +351,15 @@ class BwTree
     std::vector<PageID> stack{};
     SearchNode(stack, key, kClosed);
     while (true) {
-      auto [head, rc] = GetHeadWithKeyCheck(key, stack, old);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, old);
       if (rc == ReturnCode::kRecordFound) {
         ReleaseRecPage(insert_d);
         return false;
       }
 
-      insert_d->SetNext(head, rec_len);
+      // a logically deleted lowest key already has its key and metadata
+      insert_d->SetLowKey(is_lowest);
+      insert_d->SetNext(head, static_cast<int64_t>(is_lowest ? pay_len : rec_len));
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
         if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(insert_d, stack);
@@ -409,7 +410,7 @@ class BwTree
     std::vector<PageID> stack{};
     SearchNode(stack, key, kClosed);
     while (true) {
-      auto [head, rc] = GetHeadWithKeyCheck(key, stack, cur);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, cur);
       if (rc == ReturnCode::kRecordNotFound) {
         if (modify_d) {
           ReleaseRecPage(modify_d);
@@ -432,6 +433,7 @@ class BwTree
       }
 
       const auto diff = static_cast<int64_t>(len - cur->len);
+      modify_d->SetLowKey(is_lowest);
       modify_d->SetNext(head, diff);
       if (mapping_table_.CAS(stack.back(), head, modify_d)) {
         if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
@@ -472,14 +474,15 @@ class BwTree
     std::vector<PageID> stack{};
     SearchNode(stack, key, kClosed);
     while (true) {
-      auto [head, rc] = GetHeadWithKeyCheck(key, stack, out);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, out);
       if (rc == ReturnCode::kRecordNotFound) {
         ReleaseRecPage(delete_d);
         return false;
       }
 
-      const auto rec_len = static_cast<int64_t>(key_len + out->len + kMetaLen);
-      delete_d->SetNext(head, -rec_len);
+      const auto del_len = is_lowest ? out->len : key_len + out->len + kMetaLen;
+      delete_d->SetLowKey(is_lowest);
+      delete_d->SetNext(head, -static_cast<int64_t>(del_len));
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
         if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(delete_d, stack);
@@ -1097,6 +1100,7 @@ class BwTree
           continue;
         }
         case ReturnCode::kReachBaseNode:
+        case ReturnCode::kReachMergedNode:
         default: {
           const auto* node = reinterpret_cast<const LeafNode*>(out_ptr);
           const auto [rc, pos] = node->SearchRecord(key);
@@ -1117,28 +1121,33 @@ class BwTree
    * @param[in,out] stack A stack of traversed nodes.
    * @param[out] out A buffer for storing an existing payload (ignored if
    * nullptr).
-   * @return A pair of the head of this logical node and the existence of the
-   * key (`kRecordFound` or `kRecordNotFound`).
+   * @return A tuple of the head of this logical node, the existence of the key
+   * (`kRecordFound` or `kRecordNotFound`), and whether the key is the lowest
+   * key of this logical node (i.e., the key remains as a logically deleted
+   * record even if deleted).
    */
   auto
   GetHeadWithKeyCheck(  //
       const Key& key,
       std::vector<PageID>& stack,
       PayloadBuf* const out = nullptr)  //
-      -> std::pair<const Delta*, ReturnCode>
+      -> std::tuple<const Delta*, ReturnCode, bool>
   {
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = LoadValidHead(stack.back());
       auto rc = DeltaChain::SearchRecord(head, key, out_ptr);
+      auto is_lowest = false;
       switch (rc) {
         case ReturnCode::kRecordFound: {
+          const auto* delta = reinterpret_cast<const Delta*>(out_ptr);
           if (out) {
-            const auto* delta = reinterpret_cast<const Delta*>(out_ptr);
             out->len = static_cast<uint32_t>(delta->CopyPayload(out->data));
           }
+          is_lowest = delta->IsLowKey();
           break;
         }
         case ReturnCode::kRecordNotFound: {
+          is_lowest = reinterpret_cast<const Delta*>(out_ptr)->IsLowKey();
           break;
         }
         case ReturnCode::kKeyIsInSibling: {
@@ -1146,17 +1155,20 @@ class BwTree
           continue;
         }
         case ReturnCode::kReachBaseNode:
+        case ReturnCode::kReachMergedNode:
         default: {
           const auto* node = reinterpret_cast<const LeafNode*>(out_ptr);
+          const auto is_bottom = rc == ReturnCode::kReachBaseNode;
           size_t pos{};
           std::tie(rc, pos) = node->SearchRecord(key);
           if (rc == ReturnCode::kRecordFound && out) {
             out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
           }
+          is_lowest = is_bottom && pos == 0 && !node->IsLeftmost();
           break;
         }
       }
-      return {head, rc};
+      return {head, rc, is_lowest};
     }
   }
 

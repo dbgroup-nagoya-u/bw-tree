@@ -49,6 +49,10 @@ enum ReturnCode {
   /// @brief The traversal reaches a base node.
   kReachBaseNode = 0,
 
+  /// @brief The traversal reaches a merged base node (i.e., the right part of
+  /// a logical node).
+  kReachMergedNode,
+
   /// @brief A delta record has a target record (or index-entry).
   kRecordFound,
 

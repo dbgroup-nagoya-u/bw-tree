@@ -115,6 +115,10 @@ class Metadata
   /// @brief A flag for indicating whether a corresponding record is deleted.
   uint32_t deleted : 1 {};
 
+  /// @brief A flag for indicating whether a corresponding record is the lowest
+  /// key of a logical node (only used in delta records).
+  uint32_t low_key : 1 {};
+
   /// @brief An offset to a corresponding record.
   uint32_t offset : 17 {};
 

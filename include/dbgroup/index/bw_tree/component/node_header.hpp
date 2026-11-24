@@ -109,8 +109,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   GetNodeDiff() const  //
       -> size_t
   {
-    // the highest key of a left sibling node is replaced with that of this node
-    return usage_ - GetLowKeyLen();
+    const auto meta = meta_arr_[0];
+    return !meta.deleted ? usage_ - meta.key_len  // only the highest will be removed
+                         : usage_ - meta.key_len - (kMetaLen + meta.rec_len);
   }
 
   /**

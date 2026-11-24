@@ -454,6 +454,31 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     return GetKeyAddr(meta_);
   }
 
+  /**
+   * @retval true If an embedded record is the lowest key of a logical node
+   * (i.e., the key remains as a logically deleted record even if deleted).
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsLowKey() const  //
+      -> bool
+  {
+    return meta_.low_key;
+  }
+
+  /**
+   * @brief Set whether an embedded record is the lowest key of a logical node.
+   *
+   * @param low_key A flag for indicating the lowest key.
+   */
+  constexpr void
+  SetLowKey(  //
+      const bool low_key)
+  {
+    meta_.low_key = static_cast<uint32_t>(low_key);
+  }
+
   /*##########################################################################*
    * Public utilities for comparing keys
    *##########################################################################*/

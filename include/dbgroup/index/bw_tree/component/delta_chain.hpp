@@ -132,9 +132,11 @@ class DeltaChain
    * @param key A target key to be searched.
    * @param out_ptr An output pointer if needed.
    * @retval kRecordFound If a delta record (in out_ptr) has the given key.
-   * @retval kRecordNotFound If a delta record indicates that the given key has
-   * been deleted.
+   * @retval kRecordNotFound If a delete-delta record (in out_ptr) indicates
+   * that the given key has been deleted.
    * @retval kReachBaseNode If a base node (in out_ptr) may have the given key.
+   * @retval kReachMergedNode If a merged base node (in out_ptr) may have the
+   * given key.
    * @retval kKeyIsInSibling If the target key is not in this node due to other
    * SMOs (out_ptr has the page ID of a node to be searched next).
    */
@@ -158,7 +160,10 @@ class DeltaChain
           break;
         }
         case kDelete: {
-          if (delta->HasSameKey(key)) return kRecordNotFound;
+          if (delta->HasSameKey(key)) {
+            out_ptr = reinterpret_cast<uintptr_t>(delta);
+            return kRecordNotFound;
+          }
           break;
         }
         case kRemoveNode: {
@@ -173,7 +178,7 @@ class DeltaChain
           }
           if (delta->Include(key, kClosed)) {
             out_ptr = reinterpret_cast<uintptr_t>(merged_node);
-            return kReachBaseNode;
+            return kReachMergedNode;
           }
           break;  // a target key is in the left part
         }
