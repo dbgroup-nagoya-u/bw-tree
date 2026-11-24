@@ -1471,13 +1471,19 @@ class BwTree
       const PageID old_pid)  //
       -> bool
   {
-    if (root_.load(std::memory_order_relaxed) != old_pid) return false;
+    if (root_.load(kRelaxed) != old_pid) return false;
 
     auto* new_root = new (GetNodePage()) InnerNode{entry_d, old_pid, page_size_};
     const auto new_pid = mapping_table_.ReservePageID();
     mapping_table_.Store(new_pid, new_root);
-    root_.store(new_pid, std::memory_order_relaxed);
-    return true;
+    auto expected = old_pid;
+    if (root_.compare_exchange_strong(expected, new_pid, kRelease, kRelaxed)) return true;
+
+    // other threads have split the root node, so release the unused one
+    mapping_table_.Store(new_pid, nullptr);
+    mapping_table_.DeletePageID(new_pid, gc_);
+    FreePage(new_root);
+    return false;
   }
 
   /**
