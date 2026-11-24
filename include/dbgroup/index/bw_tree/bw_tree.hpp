@@ -316,6 +316,86 @@ class BwTree
 
 #endif
   /**
+   * @brief Insert or update a given key/payload pair.
+   *
+   * @param[in] key A target key.
+   * @param[in] key_len The length of a target key.
+   * @param[in] payload A target payload.
+   * @param[in] pay_len The length of a target payload.
+   * @param[out] old A buffer for storing a previous payload (ignored if
+   * nullptr).
+   * @param[in] merger A function for merging payloads when the key exists
+   * (ignored if nullptr).
+   * @retval true If the key exists (i.e., the record is updated).
+   * @retval false Otherwise (i.e., the record is inserted).
+   * @note `merger` may be called multiple times due to retries, so it must not
+   * have side effects.
+   */
+  auto
+  Upsert(  //
+      const Key& key,
+      const size_t key_len,
+      const Payload& payload,
+      const size_t pay_len,
+      PayloadBuf* const old = nullptr,
+      Merger<Payload, Payload> merger = nullptr)  //
+      -> bool
+  {
+    assert(pay_len <= kMaxPayLen);
+    const auto guard = gc_.CreateEpochGuard();
+
+    PayloadBuf buf;  // a payload is needed to compute the difference in usage
+    auto* cur = old ? old : &buf;
+    const void* src = GetSrcAddr(payload);
+    const auto rec_len = key_len + pay_len + kMetaLen;
+    auto* write_d = new (GetRecPage(Delta::GetDeltaSize(key_len, pay_len)))
+        Delta{DeltaType::kInsert, key, key_len, src, pay_len};
+    Delta* merged_d = nullptr;
+
+    std::vector<PageID> stack{};
+    SearchNode(stack, key, kClosed);
+    while (true) {
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, cur);
+      const auto found = rc == ReturnCode::kRecordFound;
+      auto* delta = write_d;
+      int64_t diff{};
+      if (!found) {
+        write_d->SetDeltaType(DeltaType::kInsert);
+        diff = static_cast<int64_t>(is_lowest ? pay_len : rec_len);
+      } else if (!merger) {
+        write_d->SetDeltaType(DeltaType::kModify);
+        diff = static_cast<int64_t>(pay_len) - cur->len;
+      } else {
+        PayloadBuf merged;
+        const auto len = merger(std::bit_cast<const WOPtr<Payload>*>(&(cur->data[0])), cur->len,
+                                static_cast<const WOPtr<Payload>*>(src), pay_len,
+                                std::bit_cast<WOPtr<Payload>*>(&(merged.data[0])));
+        assert(len <= kMaxPayLen);
+        if (merged_d) {
+          ReleaseRecPage(merged_d);
+        }
+        merged_d = new (GetRecPage(Delta::GetDeltaSize(key_len, len)))
+            Delta{DeltaType::kModify, key, key_len, &(merged.data[0]), len};
+        delta = merged_d;
+        diff = static_cast<int64_t>(len) - cur->len;
+      }
+
+      delta->SetLowKey(is_lowest);
+      delta->SetNext(head, diff);
+      if (mapping_table_.CAS(stack.back(), head, delta)) {
+        auto* unused = (delta == write_d) ? merged_d : write_d;
+        if (unused) {
+          ReleaseRecPage(unused);
+        }
+        if (delta->NeedConsolidation(delta_threshold_, max_usage_)) {
+          TrySMOs<LeafNode>(delta, stack);
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
    * @brief Insert a given key/payload pair.
    *
    * This function performs a uniqueness check on its processing. If the given
@@ -357,7 +437,6 @@ class BwTree
         return false;
       }
 
-      // a logically deleted lowest key already has its key and metadata
       insert_d->SetLowKey(is_lowest);
       insert_d->SetNext(head, static_cast<int64_t>(is_lowest ? pay_len : rec_len));
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
@@ -419,7 +498,6 @@ class BwTree
       }
 
       if (merger) {
-        // create a delta record with a merged payload for each trial
         PayloadBuf merged;
         len = merger(std::bit_cast<const WOPtr<Payload>*>(&(cur->data[0])), cur->len,
                      static_cast<const WOPtr<Payload>*>(src), pay_len,
