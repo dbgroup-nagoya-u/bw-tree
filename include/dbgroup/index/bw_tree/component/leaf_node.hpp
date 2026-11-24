@@ -21,12 +21,8 @@
 #include <cassert>
 #include <cstddef>
 #include <cstring>
-#include <optional>
-#include <tuple>
-#include <utility>
 
 // local sources
-#include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -45,18 +41,11 @@ class LeafNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
+  using Base::GetKeyAddr;
   using Base::GetPayloadAddr;
-  using Base::GetRecordKey;
   using Base::meta_arr_;
-  using Base::rec_num_;
 
  public:
-  /*##########################################################################*
-   * Public type aliases
-   *##########################################################################*/
-
-  using ScanKey = std::optional<std::tuple<const Key&, size_t, bool>>;
-
   /*##########################################################################*
    * Public constructors and assignment operators
    *##########################################################################*/
@@ -113,72 +102,33 @@ class LeafNode : public NodeHeader<Key, Comp>
   }
 
   /**
-   * @tparam T A class of a target payload.
-   * @param pos The position of a target record.
-   * @return A pair of the key and payload in a target record.
-   */
-  template <class T>
-  [[nodiscard]]
-  auto
-  GetRecord(                   //
-      const size_t pos) const  //
-      -> std::pair<Key, T>
-  {
-    const auto meta = meta_arr_[pos];
-    return {GetRecordKey(meta), this->template GetPayload<T>(meta)};
-  }
-
-  /*##########################################################################*
-   * Public utilities
-   *##########################################################################*/
-
-  /**
-   * @brief Get the end position of records for scanning and check whether
-   * scanning has finished.
+   * @brief Copy the key and payload in a target record into given buffers.
    *
-   * @param end_key A pair of a target key and its closed/open-interval flag.
-   * @return A pair of a flag for indicating the end of scanning and the end
-   * position for scanning.
+   * @param[in] pos The position of a target record.
+   * @param[out] key_buf An output buffer for a key.
+   * @param[out] key_len The length of the copied key.
+   * @param[out] pay_buf An output buffer for a payload.
+   * @param[out] pay_len The length of the copied payload.
+   * @retval true If the record is live.
+   * @retval false If the record is logically deleted (nothing is copied).
    */
-  [[nodiscard]]
   auto
-  SearchEndPositionFor(              //
-      const ScanKey& end_key) const  //
-      -> std::pair<bool, size_t>
-  {
-    const auto is_end = IsRightmostOf(end_key);
-    size_t end_pos{};
-    if (is_end && end_key) {
-      const auto& [e_key, e_key_len, e_closed] = *end_key;
-      const auto [rc, pos] = this->SearchRecord(e_key);
-      end_pos = (rc == kRecordFound && e_closed) ? pos + 1 : pos;
-    } else {
-      end_pos = rec_num_;
-    }
-    return {is_end, end_pos};
-  }
-
- private:
-  /*##########################################################################*
-   * Internal utilities
-   *##########################################################################*/
-
-  /**
-   * @param end_key A pair of a target key and its closed/open-interval flag.
-   * @retval true If this node is a rightmost node for the given key.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  IsRightmostOf(                     //
-      const ScanKey& end_key) const  //
+  CopyRecordTo(  //
+      const size_t pos,
+      void* key_buf,
+      size_t& key_len,
+      void* pay_buf,
+      size_t& pay_len) const  //
       -> bool
   {
-    if (this->GetHighKeyLen() == 0) return true;  // the rightmost node
-    if (!end_key) return false;                   // perform full scan
+    const auto meta = meta_arr_[pos];
+    if (meta.deleted) return false;
 
-    const auto& [end_k, dummy, closed] = *end_key;
-    return this->HighKeyIsGE(end_k, !closed);
+    key_len = meta.key_len;
+    pay_len = meta.GetPayloadLength();
+    std::memcpy(key_buf, GetKeyAddr(meta), key_len);
+    std::memcpy(pay_buf, GetPayloadAddr(meta), pay_len);
+    return true;
   }
 };
 

@@ -164,6 +164,21 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
+   * @brief Copy the highest key into a given buffer.
+   *
+   * @param out An output buffer that has sufficient capacity.
+   * @return The length of the copied key (zero for rightmost nodes).
+   */
+  auto
+  CopyHighKeyTo(        //
+      void* out) const  //
+      -> size_t
+  {
+    std::memcpy(out, GetHighKeyAddr(), hk_len_);
+    return hk_len_;
+  }
+
+  /**
    * @param pos The position of a target record.
    * @return A key in a target record.
    */

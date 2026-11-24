@@ -19,10 +19,8 @@
 #include <array>
 #include <bit>
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <random>
-#include <type_traits>
 #include <vector>
 
 // external libraries
@@ -72,7 +70,6 @@ class DeltaRecordFixture : public testing::Test
   using Delta = typename Target::Delta;
   using LeafNode = component::LeafNode<Key, KeyComp>;
   using Record = typename Delta::Record;
-  using KeyWOPtr = std::remove_pointer_t<Key>;
 
   /// a deleter for pages allocated by `GetPage`.
   struct PageDeleter {
@@ -174,26 +171,6 @@ class DeltaRecordFixture : public testing::Test
     EXPECT_TRUE(::dbgroup::index::IsEqual<KeyComp>(key, delta->GetKey()));
   }
 
-  static auto
-  CreateTempRecords()  //
-      -> std::array<Record, kMaxDeltaRecordNum>
-  {
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local std::array<Record, kMaxDeltaRecordNum> arr;
-      thread_local const std::unique_ptr<KeyWOPtr, std::function<void(void*)>>  //
-          page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
-               ::dbgroup::memory::Release<KeyWOPtr>};
-
-      auto* top_addr = page.get();
-      for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
-        arr[i].key = reinterpret_cast<Key>(ShiftAddr(top_addr, i * kMaxVarDataSize));
-      }
-      return arr;
-    } else {
-      return {};
-    }
-  }
-
   /*##########################################################################*
    * Functions for verification
    *##########################################################################*/
@@ -262,7 +239,7 @@ class DeltaRecordFixture : public testing::Test
     std::vector<size_t> ids{};
     std::vector<DeltaPtr> entities{};
     std::mt19937_64 rand{kRandomSeed};
-    auto&& records = CreateTempRecords();
+    std::array<Record, kMaxDeltaRecordNum> records;
 
     for (size_t i = 0; i < kHalfDeltaNum; ++i) {
       ids.emplace_back(i);

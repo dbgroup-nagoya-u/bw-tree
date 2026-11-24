@@ -77,6 +77,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   struct Record {
     /// @brief The key of a delta record.
+    /// @note For variable-length keys, this refers to the key region in the
+    /// delta record.
     Key key;
 
     /// @brief The address of a delta record.
@@ -417,6 +419,33 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
+   * @brief Copy the key and payload in this record into given buffers.
+   *
+   * @param[out] key_buf An output buffer for a key.
+   * @param[out] key_len The length of the copied key.
+   * @param[out] pay_buf An output buffer for a payload.
+   * @param[out] pay_len The length of the copied payload.
+   * @retval true If this record is live (i.e., an insert/modify delta).
+   * @retval false If this record is a delete delta (nothing is copied).
+   */
+  auto
+  CopyRecordTo(  //
+      void* key_buf,
+      size_t& key_len,
+      void* pay_buf,
+      size_t& pay_len) const  //
+      -> bool
+  {
+    if (delta_type_ == kDelete) return false;
+
+    key_len = meta_.key_len;
+    pay_len = meta_.GetPayloadLength();
+    std::memcpy(key_buf, GetKeyAddr(meta_), key_len);
+    std::memcpy(pay_buf, GetPayloadAddr(), pay_len);
+    return true;
+  }
+
+  /**
    * @brief Copy a payload in this record into a given buffer.
    *
    * @param out An output buffer that has sufficient capacity.
@@ -559,11 +588,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       std::array<Record, kMaxDeltaRecordNum>& arr,
       size_t& count) const
   {
-    // copy a current key
+    // refer to a variable-length key in place to avoid copying it
     Record cur{Key{}, this};
     if constexpr (IsVarLenData<Key>()) {
-      cur.key = arr[count].key;
-      std::memcpy(cur.key, GetKeyAddr(meta_), meta_.key_len);
+      cur.key = std::bit_cast<Key>(GetKeyAddr(meta_));
     } else {
       cur.key = GetKey();
     }
