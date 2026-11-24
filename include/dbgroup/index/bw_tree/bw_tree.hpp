@@ -369,6 +369,80 @@ class BwTree
   }
 
   /**
+   * @brief Update the record corresponding to a given key with a given payload.
+   *
+   * @param[in] key A target key.
+   * @param[in] key_len The length of a target key.
+   * @param[in] payload A target payload.
+   * @param[in] pay_len The length of a target payload.
+   * @param[out] old A buffer for storing a previous payload (ignored if
+   * nullptr).
+   * @param[in] merger A function for merging payloads (ignored if nullptr).
+   * @retval true If the key exists (i.e., the record is updated).
+   * @retval false Otherwise.
+   * @note `merger` may be called multiple times due to retries, so it must not
+   * have side effects.
+   */
+  auto
+  Update(  //
+      const Key& key,
+      const size_t key_len,
+      const Payload& payload,
+      const size_t pay_len,
+      PayloadBuf* const old = nullptr,
+      Merger<Payload, Payload> merger = nullptr)  //
+      -> bool
+  {
+    assert(pay_len <= kMaxPayLen);
+    const auto guard = gc_.CreateEpochGuard();
+
+    PayloadBuf buf;  // a payload is needed to compute the difference in usage
+    auto* cur = old ? old : &buf;
+    const void* src = GetSrcAddr(payload);
+    auto len = pay_len;
+    Delta* modify_d = nullptr;
+    if (!merger) {
+      modify_d = new (GetRecPage(Delta::GetDeltaSize(key_len, len)))
+          Delta{DeltaType::kModify, key, key_len, src, len};
+    }
+
+    std::vector<PageID> stack{};
+    SearchNode(stack, key, kClosed);
+    while (true) {
+      auto [head, rc] = GetHeadWithKeyCheck(key, stack, cur);
+      if (rc == ReturnCode::kRecordNotFound) {
+        if (modify_d) {
+          ReleaseRecPage(modify_d);
+        }
+        return false;
+      }
+
+      if (merger) {
+        // create a delta record with a merged payload for each trial
+        PayloadBuf merged;
+        len = merger(std::bit_cast<const WOPtr<Payload>*>(&(cur->data[0])), cur->len,
+                     static_cast<const WOPtr<Payload>*>(src), pay_len,
+                     std::bit_cast<WOPtr<Payload>*>(&(merged.data[0])));
+        assert(len <= kMaxPayLen);
+        if (modify_d) {
+          ReleaseRecPage(modify_d);
+        }
+        modify_d = new (GetRecPage(Delta::GetDeltaSize(key_len, len)))
+            Delta{DeltaType::kModify, key, key_len, &(merged.data[0]), len};
+      }
+
+      const auto diff = static_cast<int64_t>(len - cur->len);
+      modify_d->SetNext(head, diff);
+      if (mapping_table_.CAS(stack.back(), head, modify_d)) {
+        if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+          TrySMOs<LeafNode>(modify_d, stack);
+        }
+        return true;
+      }
+    }
+  }
+
+  /**
    * @brief Delete the record corresponding to a given key from this tree.
    *
    * This function performs a uniqueness check on its processing. If the given
@@ -417,58 +491,6 @@ class BwTree
 
 // disabled until updating to the latest APIs
 #if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
-  /**
-   * @brief Update the record corresponding to a given key with a given payload.
-   *
-   * This function performs a uniqueness check on its processing. If the given
-   * key exists in this tree, this function updates the corresponding payload.
-   * If the given key does not exist in this tree, this function does nothing
-   * and returns kKeyNotExist.
-   *
-   * @param key A target key.
-   * @param payload A target payload.
-   * @param key_len The length of the target key.
-   * @param pay_len The length of the target payload.
-   * @retval kSuccess If updated.
-   * @retval kKeyNotExist Otherwise.
-   */
-  auto
-  Update(  //
-      const Key& key,
-      const Payload& payload,
-      const size_t key_len = sizeof(Key),
-      [[maybe_unused]] const size_t pay_len = sizeof(Payload))  //
-  {
-    const auto guard = gc_.CreateEpochGuard();
-
-    // traverse to a target leaf node
-    auto&& stack = SearchLeafNode(key, kClosed);
-
-    // insert a delta record
-    auto* modify_d = new (GetRecPage()) Delta{DeltaType::kModify, key, key_len, payload};
-    auto rc = kSuccess;
-    while (true) {
-      // check target record's existence and get a head pointer
-      auto [head, existence] = GetHeadWithKeyCheck(key, stack);
-      if (existence == DeltaRC::kRecordNotFound) {
-        rc = kKeyNotExist;
-        ReleaseRecPage(modify_d);
-        break;
-      }
-
-      // try to insert the delta record
-      modify_d->SetNext(head, 0);
-      if (mapping_table_.CAS(stack.back(), head, modify_d)) {
-        if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-          TrySMOs(modify_d, stack);
-        }
-        break;
-      }
-    }
-
-    return rc;
-  }
-
   /*##########################################################################*
    * Public bulkload API
    *##########################################################################*/
