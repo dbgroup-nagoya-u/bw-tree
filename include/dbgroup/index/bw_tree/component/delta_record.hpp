@@ -316,20 +316,14 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
-   * @return A pair of the data usage of the base node and the number of delta
-   * records in this node.
+   * @return The byte length of this delta record including its header.
    */
   [[nodiscard]]
   constexpr auto
-  GetNodeUsage() const  //
-      -> std::pair<size_t, size_t>
+  GetSize() const  //
+      -> size_t
   {
-    size_t delta_num = 0;
-    const auto* cur = this;
-    for (; cur->delta_type_ != kNotDelta; cur = cur->GetNext()) {
-      ++delta_num;
-    }
-    return {cur->usage_, delta_num};
+    return kHeaderLen + meta_.rec_len + high_meta_.key_len;
   }
 
   /**
