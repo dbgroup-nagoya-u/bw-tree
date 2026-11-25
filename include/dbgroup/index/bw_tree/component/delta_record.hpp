@@ -62,6 +62,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
  private:
   using Header::delta_type_;
+  using Header::live_num_;
   using Header::next_;
   using Header::rec_num_;
   using Header::usage_;
@@ -358,14 +359,17 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *
    * @param next A pointer to be set as the next one.
    * @param diff The difference in node usage.
+   * @param live_diff The difference in the number of live records.
    */
   void
   SetNext(  //
       const Header* next,
-      const int64_t diff)
+      const int64_t diff,
+      const int64_t live_diff)
   {
     rec_num_ = (next->GetDeltaType() == kNotDelta) ? 1 : next->GetRecordCount() + 1;
-    usage_ = next->GetUsage() + diff;
+    live_num_ = static_cast<uint64_t>(static_cast<int64_t>(next->GetLiveRecordCount()) + live_diff);
+    usage_ = static_cast<uint64_t>(static_cast<int64_t>(next->GetUsage()) + diff);
     next_ = reinterpret_cast<uintptr_t>(next);
   }
 

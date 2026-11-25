@@ -59,6 +59,7 @@ class NodeHeader : public PageHeader<Key, Comp>
 
   using Header = PageHeader<Key, Comp>;
   using Header::level_;
+  using Header::live_num_;
   using Header::next_;
   using Header::rec_num_;
   using Header::usage_;
@@ -499,6 +500,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       StoreKey(ShiftAddr(this, offset_), key, key_len);
       std::memcpy(ShiftAddr(this, offset_ + key_len), GetSrcAddr(payload), pay_len);
       meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
+      ++live_num_;
       usage_ += kMetaLen + rec_len;
     }
   }
@@ -735,6 +737,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     std::memcpy(ShiftAddr(this, offset_ + key_len), std::bit_cast<const void*>(&payload),
                 sizeof(T));
     meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
+    ++live_num_;
     usage_ += kMetaLen + rec_len;
   }
 
@@ -817,6 +820,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     std::memcpy(ShiftAddr(dest, dest->offset_), src, rec_len);
     dest->meta_arr_[dest->rec_num_++] =
         Metadata{static_cast<bool>(meta.deleted), dest->offset_, meta.key_len, rec_len};
+    dest->live_num_ += static_cast<uint64_t>(!meta.deleted);
     dest->usage_ += kMetaLen + rec_len;
   }
 };

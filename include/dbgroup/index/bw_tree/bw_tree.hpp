@@ -378,7 +378,7 @@ class BwTree
       }
 
       delta->SetLowKey(is_lowest);
-      delta->SetNext(head, diff);
+      delta->SetNext(head, diff, found ? 0 : 1);
       if (mapping_table_.CAS(stack.back(), head, delta)) {
         auto* unused = (delta == write_d) ? merged_d : write_d;
         if (unused) {
@@ -435,7 +435,7 @@ class BwTree
       }
 
       insert_d->SetLowKey(is_lowest);
-      insert_d->SetNext(head, static_cast<int64_t>(is_lowest ? pay_len : rec_len));
+      insert_d->SetNext(head, static_cast<int64_t>(is_lowest ? pay_len : rec_len), 1);
       if (mapping_table_.CAS(stack.back(), head, insert_d)) {
         if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(insert_d, stack);
@@ -509,7 +509,7 @@ class BwTree
 
       const auto diff = static_cast<int64_t>(len - cur->len);
       modify_d->SetLowKey(is_lowest);
-      modify_d->SetNext(head, diff);
+      modify_d->SetNext(head, diff, 0);
       if (mapping_table_.CAS(stack.back(), head, modify_d)) {
         if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(modify_d, stack);
@@ -557,9 +557,10 @@ class BwTree
 
       const auto del_len = is_lowest ? out->len : key_len + out->len + kMetaLen;
       delete_d->SetLowKey(is_lowest);
-      delete_d->SetNext(head, -static_cast<int64_t>(del_len));
+      delete_d->SetNext(head, -static_cast<int64_t>(del_len), -1);
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
-        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)
+            || delete_d->GetLiveRecordCount() == 0) {  // try merging an empty node
           TrySMOs<LeafNode>(delete_d, stack);
         }
         return true;
@@ -1467,16 +1468,18 @@ class BwTree
    * @param pid The page ID of a target node.
    * @param delta A delta record to be installed.
    * @param diff The difference in node usage.
+   * @param live_diff The difference in the number of live records.
    */
   void
   InstallDelta(  //
       const PageID pid,
       Delta* delta,
-      const int64_t diff)
+      const int64_t diff,
+      const int64_t live_diff)
   {
     while (true) {
       const auto* head = mapping_table_.Load<Delta>(pid);
-      delta->SetNext(head, diff);
+      delta->SetNext(head, diff, live_diff);
       if (mapping_table_.CAS(pid, head, delta)) return;
     }
   }
@@ -1973,7 +1976,9 @@ class BwTree
     Consolidate(new_node, r_node, nodes, records, rec_num, do_split);
 
     if (do_split) return kTrySplit;
-    if (usage < min_node_size_ && new_node->GetHighKeyLen() > 0) return kTryMerge;
+    if ((usage < min_node_size_ || new_node->IsAlmostEmpty()) && new_node->GetHighKeyLen() > 0) {
+      return kTryMerge;
+    }
     return kConsolidate;
   }
 
@@ -2095,7 +2100,7 @@ class BwTree
 
       while (true) {
         const auto* head = GetHead(key, kClosed, stack);
-        entry_d->SetNext(head, rec_len);
+        entry_d->SetNext(head, rec_len, 1);
         if (!mapping_table_.CAS(stack.back(), head, entry_d)) continue;
 
         if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
@@ -2142,6 +2147,9 @@ class BwTree
    * @param head The head of the left node.
    * @param l_node A consolidated left node.
    * @param stack A stack of traversed nodes.
+   * @note If the left node has no live records (leaf nodes) or only one child
+   * (inner nodes), this function merges the sibling regardless of
+   * `max_merged_size_` as long as the merged node does not need splitting.
    */
   template <class NodeT>
   void
@@ -2153,9 +2161,10 @@ class BwTree
     const auto l_pid = stack.back();
     const auto r_pid = l_node->template GetNext<PageID>();
     const auto* r_head = mapping_table_.Load<Delta>(r_pid);
+    const auto max_size = l_node->IsAlmostEmpty() ? max_usage_ : max_merged_size_;
     NodeT* sib_node = nullptr;
     if (r_head->GetDeltaType() != DeltaType::kRemoveNode && !DeltaChain::IsReserved(r_head)
-        && l_node->GetUsage() + r_head->GetUsage() <= max_merged_size_) {
+        && l_node->GetUsage() + r_head->GetUsage() <= max_size) {
       NodeT* no_split = nullptr;  // the sibling node is sufficiently small
       [[maybe_unused]] const auto rc = TryConsolidate(r_head, sib_node, no_split);
       assert(rc != kTrySplit);
@@ -2173,9 +2182,10 @@ class BwTree
     // install the consolidated left node with reserving merging
     const auto level = l_node->GetLevel();
     const auto diff = static_cast<int64_t>(sib_node->GetNodeDiff());
+    const auto live_diff = static_cast<int64_t>(sib_node->GetLiveRecordCount());
     auto* reserve_d = new (GetRecPage(Delta::GetDeltaSize()))  //
         Delta{DeltaType::kReserveMerge, level, l_pid};
-    reserve_d->SetNext(l_node, diff);
+    reserve_d->SetNext(l_node, diff, live_diff);
     if (!mapping_table_.CASStrong(l_pid, head, reserve_d)) {
       FreePage(l_node);
       FreePage(sib_node);
@@ -2187,11 +2197,11 @@ class BwTree
     // prevent other threads from modifying the right sibling
     auto* remove_d = new (GetRecPage(Delta::GetDeltaSize()))  //
         Delta{DeltaType::kRemoveNode, level, l_pid};
-    remove_d->SetNext(sib_node, 0);
+    remove_d->SetNext(sib_node, 0, 0);
     if (!mapping_table_.CASStrong(r_pid, r_head, remove_d)) {
       FreePage(sib_node);
       ReleaseRecPage(remove_d);
-      AbortMerge<NodeT>(diff, stack);
+      AbortMerge<NodeT>(diff, live_diff, stack);
       return;
     }
     AddToGC(r_head);
@@ -2209,14 +2219,14 @@ class BwTree
     if (!deleted) {  // restore the right sibling and abort merging
       mapping_table_.Store(r_pid, sib_node);
       gc_.template AddGarbage<DeltaPage>(remove_d);
-      AbortMerge<NodeT>(diff, l_stack);
+      AbortMerge<NodeT>(diff, live_diff, l_stack);
       return;
     }
 
     // complete merging (the usage of the sibling node has been already added)
     auto* merge_d = new (GetRecPage(Delta::GetDeltaSize(sib_node)))
         Delta{DeltaType::kMerge, sib_node, reinterpret_cast<uintptr_t>(sib_node)};
-    InstallDelta(l_pid, merge_d, 0);
+    InstallDelta(l_pid, merge_d, 0, 0);
     if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
       TrySMOs<NodeT>(merge_d, l_stack);
     }
@@ -2232,19 +2242,22 @@ class BwTree
    * @tparam NodeT A class of target nodes.
    * @param diff The usage of the right sibling added by the reserve-merge
    * delta.
+   * @param live_diff The number of live records in the right sibling added by
+   * the reserve-merge delta.
    * @param stack A stack of traversed nodes whose top is the reserved node.
    */
   template <class NodeT>
   void
   AbortMerge(  //
       const int64_t diff,
+      const int64_t live_diff,
       std::vector<PageID>& stack)
   {
     const auto pid = stack.back();
     const auto level = mapping_table_.Load<Header>(pid)->GetLevel();
     auto* abort_d = new (GetRecPage(Delta::GetDeltaSize()))  //
         Delta{DeltaType::kAbortMerge, level};
-    InstallDelta(pid, abort_d, -diff);
+    InstallDelta(pid, abort_d, -diff, -live_diff);
     if (abort_d->NeedConsolidation(delta_threshold_, max_usage_)) {
       TrySMOs<NodeT>(abort_d, stack);
     }
@@ -2281,9 +2294,10 @@ class BwTree
       const auto* head = GetHead(del_key, kClosed, stack);
       if (!HasIndexEntry(head, del_key, removed_pid)) break;
 
-      delete_d->SetNext(head, -rec_len);
+      delete_d->SetNext(head, -rec_len, -1);
       if (mapping_table_.CAS(stack.back(), head, delete_d)) {
-        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+        if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)
+            || delete_d->GetLiveRecordCount() <= 1) {  // try merging a node with one child
           TrySMOs<InnerNode>(delete_d, stack);
         }
         return true;

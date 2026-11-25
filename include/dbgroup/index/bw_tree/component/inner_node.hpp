@@ -106,6 +106,18 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
+   * @retval true If this node has only one child.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsAlmostEmpty() const  //
+      -> bool
+  {
+    return this->GetLiveRecordCount() <= 1;
+  }
+
+  /**
    * @param pos The position of a target record.
    * @return The page ID of a child node in a target record.
    */

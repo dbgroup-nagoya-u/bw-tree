@@ -91,6 +91,20 @@ class LeafNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   /**
+   * @retval true If this node has no live records.
+   * @retval false Otherwise.
+   * @note The lowest key of a non-leftmost node remains even if it has been
+   * logically deleted, so such a node is also regarded as empty.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsAlmostEmpty() const  //
+      -> bool
+  {
+    return this->GetLiveRecordCount() == 0;
+  }
+
+  /**
    * @brief Copy a payload in a target record into a given buffer.
    *
    * @param pos The position of a target record.

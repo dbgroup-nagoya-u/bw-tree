@@ -107,6 +107,19 @@ class PageHeader
   }
 
   /**
+   * @return The number of live records in a base node or the logical node
+   * (delta records).
+   * @note The logically deleted lowest key of a base node is not counted.
+   */
+  [[nodiscard]]
+  constexpr auto
+  GetLiveRecordCount() const  //
+      -> size_t
+  {
+    return live_num_;
+  }
+
+  /**
    * @brief Get the next pointer of a delta record or the sibling of a base
    * node.
    *
@@ -125,6 +138,15 @@ class PageHeader
 
  protected:
   /*##########################################################################*
+   * Internal constants
+   *##########################################################################*/
+
+  /// @brief The bit length for representing the number of records.
+  /// @note Each record has at least nine bytes (i.e., metadata and a 1-byte
+  /// key), so 13 bits are sufficient for 64KiB pages.
+  static constexpr size_t kRecNumBits = 13;
+
+  /*##########################################################################*
    * Internal constructors
    *##########################################################################*/
 
@@ -139,28 +161,39 @@ class PageHeader
       const size_t level,
       const DeltaType delta_type,
       const size_t usage = 0)
-      : delta_type_{static_cast<uint8_t>(delta_type)}
-      , level_{static_cast<uint8_t>(level)}
-      , usage_{static_cast<uint32_t>(usage)}
+      : delta_type_{static_cast<uint64_t>(delta_type)}
+      , level_{static_cast<uint64_t>(level)}
+      , usage_{static_cast<uint64_t>(usage)}
   {
   }
+
+  /*##########################################################################*
+   * Static assertions
+   *##########################################################################*/
+
+  // the number of delta records must be represented by `rec_num_`
+  static_assert(kMaxDeltaRecordNum < (1UL << kRecNumBits));
 
   /*##########################################################################*
    * Internal member variables
    *##########################################################################*/
 
   /// @brief The type of delta records (`kNotDelta` for base nodes).
-  uint8_t delta_type_{};
+  uint64_t delta_type_ : 4 {};
 
   /// @brief The level where this page is (zero for the leaf level).
-  uint8_t level_{};
+  uint64_t level_ : 8 {};
 
   /// @brief The number of records in a base node or delta records in a chain.
-  uint16_t rec_num_{};
+  uint64_t rec_num_ : kRecNumBits{};
+
+  /// @brief The number of live records in a base node or the logical node
+  /// (delta records).
+  uint64_t live_num_ : kRecNumBits{};
 
   /// @brief The byte usage of the logical node (without a header) including
   /// delta records.
-  uint32_t usage_{};
+  uint64_t usage_ : 26 {};
 
   /// @brief The next page in a delta chain (delta records) or the page ID of a
   /// right sibling node (base nodes).
