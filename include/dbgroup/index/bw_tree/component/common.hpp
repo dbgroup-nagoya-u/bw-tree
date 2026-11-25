@@ -234,6 +234,21 @@ DeepCopy(  //
  *############################################################################*/
 
 /**
+ * @brief Throw `std::invalid_argument` with a given message.
+ *
+ * @param msg An error message.
+ * @throws std::invalid_argument Always.
+ * @note This function is not inlined so that callers keep only comparisons
+ * and branches in their hot paths, which promotes inlining verifiers.
+ */
+[[noreturn]] [[gnu::cold]] [[gnu::noinline]] inline void
+ThrowInvalidArgument(  //
+    const char* msg)
+{
+  throw std::invalid_argument{msg};
+}
+
+/**
  * @brief Check whether a given key length is valid.
  *
  * @tparam Key A target key class.
@@ -249,11 +264,11 @@ VerifyKeyLength(  //
 {
   if constexpr (IsVarLenData<Key>()) {
     if (key_len == 0 || key_len > kMaxVarKeySize) [[unlikely]] {
-      throw std::invalid_argument{"The key length must be in [1, kMaxVarKeySize]."};
+      ThrowInvalidArgument("The key length must be in [1, kMaxVarKeySize].");
     }
   } else {
     if (key_len != sizeof(Key)) [[unlikely]] {
-      throw std::invalid_argument{"The key length must be equal to sizeof(Key)."};
+      ThrowInvalidArgument("The key length must be equal to sizeof(Key).");
     }
   }
 }
@@ -274,11 +289,11 @@ VerifyPayloadLength(  //
 {
   if constexpr (IsVarLenData<Payload>()) {
     if (pay_len > kMaxVarPaySize) [[unlikely]] {
-      throw std::invalid_argument{"The payload length must be in [0, kMaxVarPaySize]."};
+      ThrowInvalidArgument("The payload length must be in [0, kMaxVarPaySize].");
     }
   } else {
     if (pay_len != sizeof(Payload)) [[unlikely]] {
-      throw std::invalid_argument{"The payload length must be equal to sizeof(Payload)."};
+      ThrowInvalidArgument("The payload length must be equal to sizeof(Payload).");
     }
   }
 }
