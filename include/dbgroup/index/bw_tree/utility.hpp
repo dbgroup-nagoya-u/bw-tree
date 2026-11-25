@@ -36,6 +36,12 @@ constexpr size_t kDefaultGCTime = 10;
 /// @brief The default number of worker threads for garbage collection.
 constexpr size_t kDefaultGCThreadNum = 1;
 
+/// @brief The default fill factor of leaf nodes for bulkloading.
+constexpr double kDefaultLeafFillFactor = 0.9;
+
+/// @brief The default fill factor of inner nodes for bulkloading.
+constexpr double kDefaultInnerFillFactor = 0.9;
+
 /**
  * @brief Compute the binary logarithm of a given value.
  *

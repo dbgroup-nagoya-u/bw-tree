@@ -74,6 +74,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   /// @brief Header length in bytes.
   static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(uint32_t);
 
+  /// @brief The minimum number of records in bulkloaded nodes.
+  static constexpr size_t kMinBulkRecNum = 2;
+
   /*##########################################################################*
    * Public constructors and assignment operators
    *##########################################################################*/
@@ -460,34 +463,37 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @brief Create a node with the maximum number of records for bulkloading.
+   * @brief Create a node filled with records up to a given fill factor for
+   * bulkloading.
    *
    * @tparam Entry A container of a key/payload pair.
    * @tparam Verifier A class of functions for verifying entries.
    * @param iter The begin position of target records.
    * @param iter_end The end position of target records.
+   * @param fill_factor The ratio of records to the capacity of this node.
    * @param verify An optional function for verifying each entry before it is
    * stored in this node.
-   * @note This function reserves the space for a highest key and leaves free
-   * space for later modifications.
+   * @note The capacity excludes the space for a header and a highest key. Each
+   * node has at least `kMinBulkRecNum` records regardless of the fill factor so
+   * that each upper level has fewer nodes than its lower level.
    */
   template <class Entry, class Verifier = std::nullptr_t>
   void
   Bulkload(  //
       BulkIter<Entry>& iter,
       const BulkIter<Entry>& iter_end,
+      const double fill_factor,
       const Verifier& verify = nullptr)
   {
     ReserveHighKey();
-    const auto margin = static_cast<size_t>(page_size_ * kBulkMargin);
-    const auto max_usage = offset_ - kHeaderLen - margin;
+    const auto max_usage = static_cast<size_t>((offset_ - kHeaderLen) * fill_factor);
     for (; iter < iter_end; ++iter) {
       if constexpr (!std::is_null_pointer_v<Verifier>) {
         verify(iter);
       }
       const auto& [key, payload, key_len, pay_len] = ParseEntry(*iter);
       const auto rec_len = key_len + pay_len;
-      if (usage_ + kMetaLen + rec_len > max_usage) break;
+      if (rec_num_ >= kMinBulkRecNum && usage_ + kMetaLen + rec_len > max_usage) break;
 
       offset_ -= rec_len;
       StoreKey(ShiftAddr(this, offset_), key, key_len);
@@ -578,9 +584,6 @@ class NodeHeader : public PageHeader<Key, Comp>
 
   /// @brief The length of record metadata.
   static constexpr size_t kMetaLen = sizeof(Metadata);
-
-  /// @brief The ratio of free space in bulkloaded nodes.
-  static constexpr double kBulkMargin = 0.05;
 
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};

@@ -149,6 +149,7 @@ class LeafNode : public NodeHeader<Key, Comp>
    * @tparam Entry A container of a key/payload pair.
    * @param[in,out] iter The begin position of target records.
    * @param[in] iter_end The end position of target records.
+   * @param[in] fill_factor The ratio of records to the capacity of this node.
    * @param[in] has_prev A flag for indicating that the entry just before
    * `iter` exists and must be compared with the first entry.
    * @throws std::invalid_argument If the entries have invalid key/payload
@@ -161,12 +162,13 @@ class LeafNode : public NodeHeader<Key, Comp>
   Bulkload(  //
       BulkIter<Entry>& iter,
       const BulkIter<Entry>& iter_end,
+      const double fill_factor,
       const bool has_prev)
   {
     using Payload = std::tuple_element_t<1, Entry>;
 
     const auto begin = iter;
-    Base::template Bulkload<Entry>(iter, iter_end, [&](const BulkIter<Entry>& it) {
+    Base::template Bulkload<Entry>(iter, iter_end, fill_factor, [&](const BulkIter<Entry>& it) {
       const auto& [key, payload, key_len, pay_len] = ParseEntry(*it);
       VerifyKeyLength<Key>(key_len);
       VerifyPayloadLength<Payload>(pay_len);
