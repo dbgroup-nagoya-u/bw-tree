@@ -531,9 +531,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @brief Check whether a given key is in the key range of this record.
    *
    * @param key A target key to be compared.
-   * @param closed A flag for including the lowest key.
-   * @retval true If the key is in the range (the highest key is always
-   * excluded).
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
+   * @retval true If the key is in the range (i.e., `low <= key < high` for
+   * closed intervals and `low < key <= high` for open ones).
    * @retval false Otherwise.
    */
   [[nodiscard]]
@@ -550,27 +551,43 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     if (key_len == 0) return true;
 
     const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return kLess(key, high_key);
+    return closed ? kLess(key, high_key) : !kLess(high_key, key);
   }
 
   /**
    * @brief Check whether a given key is beyond the key range of this record.
    *
    * @param key A target key to be compared.
-   * @retval true If a given key is greater than or equal to the highest key.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
+   * @retval true If a given key is greater than or equal to (or greater than
+   * for open intervals) the highest key.
    * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
-  IsInSibling(               //
-      const Key& key) const  //
+  IsInSibling(  //
+      const Key& key,
+      const bool closed) const  //
       -> bool
   {
     const auto key_len = high_meta_.key_len;
     if (key_len == 0) return false;
 
     const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return !kLess(key, high_key);
+    return closed ? !kLess(key, high_key) : kLess(high_key, key);
+  }
+
+  /**
+   * @retval true If the key range of this record has no upper bound.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsRightmost() const  //
+      -> bool
+  {
+    return high_meta_.key_len == 0;
   }
 
   /*##########################################################################*

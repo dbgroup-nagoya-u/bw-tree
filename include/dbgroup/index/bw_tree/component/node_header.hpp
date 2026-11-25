@@ -179,6 +179,23 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
+   * @brief Copy the lowest key into a given buffer.
+   *
+   * @param out An output buffer that has sufficient capacity.
+   * @return The length of the copied key.
+   * @note This function does not check the existence of a lowest key.
+   */
+  auto
+  CopyLowKeyTo(         //
+      void* out) const  //
+      -> size_t
+  {
+    const auto meta = meta_arr_[0];
+    std::memcpy(out, GetKeyAddr(meta), meta.key_len);
+    return meta.key_len;
+  }
+
+  /**
    * @param pos The position of a target record.
    * @return A key in a target record.
    */
@@ -229,19 +246,23 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @brief Check whether a given key is beyond the key range of this node.
    *
    * @param key A target key to be compared.
-   * @retval true If a given key is greater than or equal to the highest key.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
+   * @retval true If a given key is greater than or equal to (or greater than
+   * for open intervals) the highest key.
    * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
-  IsInSibling(               //
-      const Key& key) const  //
+  IsInSibling(  //
+      const Key& key,
+      const bool closed) const  //
       -> bool
   {
     if (hk_len_ == 0) return false;
 
     const auto& high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
-    return !kLess(key, high_key);
+    return closed ? !kLess(key, high_key) : kLess(high_key, key);
   }
 
   /*##########################################################################*

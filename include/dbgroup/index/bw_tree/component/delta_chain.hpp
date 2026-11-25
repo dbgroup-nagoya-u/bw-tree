@@ -54,7 +54,8 @@ class DeltaChain
    *
    * @param delta The head record in a delta-chain.
    * @param key A target key to be searched.
-   * @param closed A flag for including the same key.
+   * @param closed A flag for indicating closed/open intervals (false searches
+   * a child node for keys just less than a given key).
    * @param out_ptr An output pointer if needed.
    * @retval kRecordFound If an index-entry/index-delete delta (in out_ptr)
    * indicates a corresponding child.
@@ -89,7 +90,7 @@ class DeltaChain
         }
         case kMerge: {
           const auto* merged_node = delta->template GetPayload<const Header*>();
-          if (delta->IsInSibling(key)) {
+          if (delta->IsInSibling(key, closed)) {
             out_ptr = merged_node->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -104,14 +105,14 @@ class DeltaChain
           break;
         }
         case kReserveMerge: {
-          if (WaitMerging(delta, key, aborted)) {
+          if (WaitMerging(delta, key, closed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
           }
           break;
         }
         case kNotDelta: {
-          if (AsNode(delta)->IsInSibling(key)) {
+          if (AsNode(delta)->IsInSibling(key, closed)) {
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -172,7 +173,7 @@ class DeltaChain
         }
         case kMerge: {
           const auto* merged_node = delta->template GetPayload<const Header*>();
-          if (delta->IsInSibling(key)) {
+          if (delta->IsInSibling(key, kClosed)) {
             out_ptr = merged_node->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -187,7 +188,7 @@ class DeltaChain
           break;
         }
         case kReserveMerge: {
-          if (WaitMerging(delta, key, aborted)) {
+          if (WaitMerging(delta, key, kClosed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -195,7 +196,7 @@ class DeltaChain
         }
         case kNotDelta:
         default: {
-          if (AsNode(delta)->IsInSibling(key)) {
+          if (AsNode(delta)->IsInSibling(key, kClosed)) {
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -263,6 +264,8 @@ class DeltaChain
    *
    * @param delta The head record in a delta-chain.
    * @param key A target key to be searched.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
    * @param out_ptr An output pointer if needed.
    * @retval kReachBaseNode If this node is valid for the given key.
    * @retval kKeyIsInSibling If the target key is not in this node due to other
@@ -272,6 +275,7 @@ class DeltaChain
   Validate(  //
       const DeltaRecord* delta,
       const Key& key,
+      const bool closed,
       uintptr_t& out_ptr)  //
       -> ReturnCode
   {
@@ -284,7 +288,7 @@ class DeltaChain
           return kKeyIsInSibling;
         }
         case kMerge: {
-          if (delta->IsInSibling(key)) {
+          if (delta->IsInSibling(key, closed)) {
             const auto* merged_node = delta->template GetPayload<const Header*>();
             out_ptr = merged_node->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
@@ -296,14 +300,14 @@ class DeltaChain
           break;
         }
         case kReserveMerge: {
-          if (WaitMerging(delta, key, aborted)) {
+          if (WaitMerging(delta, key, closed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
           }
           break;
         }
         case kNotDelta: {
-          if (AsNode(delta)->IsInSibling(key)) {
+          if (AsNode(delta)->IsInSibling(key, closed)) {
             out_ptr = delta->template GetNext<uintptr_t>();
             return kKeyIsInSibling;
           }
@@ -311,6 +315,77 @@ class DeltaChain
         }
         default: {
           break;  // do nothing
+        }
+      }
+    }
+  }
+
+  /**
+   * @brief Traverse a delta-chain to search the rightmost child node or check
+   * whether this node is rightmost.
+   *
+   * @param delta The head record in a delta-chain.
+   * @param out_ptr An output pointer if needed.
+   * @retval kRecordFound If an index-entry/index-delete delta (in out_ptr)
+   * indicates the rightmost child.
+   * @retval kReachBaseNode If a base node (in out_ptr) has the rightmost child
+   * (or is rightmost in leaf levels).
+   * @retval kKeyIsInSibling If this node is not rightmost due to other SMOs
+   * (out_ptr has the page ID of a node to be searched next).
+   */
+  static auto
+  SearchRightmost(  //
+      const DeltaRecord* delta,
+      uintptr_t& out_ptr)  //
+      -> ReturnCode
+  {
+    const auto is_inner = delta->GetLevel() > 0;
+    auto aborted = false;
+
+    for (; true; delta = delta->GetNext()) {
+      switch (delta->GetDeltaType()) {
+        case kInsert:
+        case kDelete: {
+          if (is_inner && delta->IsRightmost()) {
+            out_ptr = reinterpret_cast<uintptr_t>(delta);
+            return kRecordFound;
+          }
+          break;
+        }
+        case kRemoveNode: {
+          out_ptr = delta->template GetPayload<uintptr_t>();
+          return kKeyIsInSibling;
+        }
+        case kMerge: {
+          const auto* merged_node = delta->template GetPayload<const Header*>();
+          if (!delta->IsRightmost()) {
+            out_ptr = merged_node->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          out_ptr = reinterpret_cast<uintptr_t>(merged_node);
+          return kReachBaseNode;
+        }
+        case kAbortMerge: {
+          aborted = true;
+          break;
+        }
+        case kReserveMerge: {
+          if (!aborted) {  // the reserved range is always in the right side
+            out_ptr = delta->template GetPayload<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          break;
+        }
+        case kNotDelta: {
+          if (AsNode(delta)->GetHighKeyLen() > 0) {
+            out_ptr = delta->template GetNext<uintptr_t>();
+            return kKeyIsInSibling;
+          }
+          out_ptr = reinterpret_cast<uintptr_t>(delta);
+          return kReachBaseNode;
+        }
+        default: {
+          break;
         }
       }
     }
@@ -400,6 +475,8 @@ class DeltaChain
    *
    * @param delta A reserve-merge delta.
    * @param key A target key to be searched.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
    * @param aborted A flag for indicating an abort-merge delta above.
    * @retval true If a target key is in the reserved range of an ongoing merge.
    * @retval false Otherwise.
@@ -410,10 +487,11 @@ class DeltaChain
   WaitMerging(  //
       const DeltaRecord* delta,
       const Key& key,
+      const bool closed,
       const bool aborted)  //
       -> bool
   {
-    return !aborted && AsNode(delta->GetNext())->IsInSibling(key);
+    return !aborted && AsNode(delta->GetNext())->IsInSibling(key, closed);
   }
 
   /**
