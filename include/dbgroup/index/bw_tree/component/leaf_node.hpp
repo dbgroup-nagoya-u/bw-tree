@@ -21,8 +21,12 @@
 #include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
+#include <stdexcept>
+#include <tuple>
 
 // local sources
+#include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
@@ -43,7 +47,11 @@ class LeafNode : public NodeHeader<Key, Comp>
   using Base = NodeHeader<Key, Comp>;
   using Base::GetKeyAddr;
   using Base::GetPayloadAddr;
+  using Base::kLess;
   using Base::meta_arr_;
+
+  template <class Entry>
+  using BulkIter = typename Base::template BulkIter<Entry>;
 
  public:
   /*##########################################################################*
@@ -129,6 +137,43 @@ class LeafNode : public NodeHeader<Key, Comp>
     std::memcpy(key_buf, GetKeyAddr(meta), key_len);
     std::memcpy(pay_buf, GetPayloadAddr(meta), pay_len);
     return true;
+  }
+
+  /*##########################################################################*
+   * Public bulkload APIs
+   *##########################################################################*/
+
+  /**
+   * @brief Create a node with the maximum number of records for bulkloading.
+   *
+   * @tparam Entry A container of a key/payload pair.
+   * @param[in,out] iter The begin position of target records.
+   * @param[in] iter_end The end position of target records.
+   * @param[in] has_prev A flag for indicating that the entry just before
+   * `iter` exists and must be compared with the first entry.
+   * @throws std::invalid_argument If the entries have invalid key/payload
+   * lengths or are not sorted without duplicates.
+   * @note This function verifies each entry before storing it, so invalid
+   * entries are detected without scanning all the entries in advance.
+   */
+  template <class Entry>
+  void
+  Bulkload(  //
+      BulkIter<Entry>& iter,
+      const BulkIter<Entry>& iter_end,
+      const bool has_prev)
+  {
+    using Payload = std::tuple_element_t<1, Entry>;
+
+    const auto begin = iter;
+    Base::template Bulkload<Entry>(iter, iter_end, [&](const BulkIter<Entry>& it) {
+      const auto& [key, payload, key_len, pay_len] = ParseEntry(*it);
+      VerifyKeyLength<Key>(key_len);
+      VerifyPayloadLength<Payload>(pay_len);
+      if ((has_prev || it != begin) && !kLess(ParseKey(*std::prev(it)).first, key)) [[unlikely]] {
+        throw std::invalid_argument{"Bulkload entries must be sorted without duplicates."};
+      }
+    });
   }
 };
 

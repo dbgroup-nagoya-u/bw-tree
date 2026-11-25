@@ -24,7 +24,9 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 // our libraries
 #include <dbgroup/constants.hpp>
@@ -60,6 +62,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   using Header::next_;
   using Header::rec_num_;
   using Header::usage_;
+
+  template <class Entry>
+  using BulkIter = typename std::vector<Entry>::const_iterator;
 
  public:
   /*##########################################################################*
@@ -450,164 +455,115 @@ class NodeHeader : public PageHeader<Key, Comp>
     CopyRecord(node, rec->GetRecordAddr(), rec->GetRecordMeta(), r_node);
   }
 
-// disabled until updating to the latest page layout
-#if 0  // NOLINT(readability-avoid-unconditional-preprocessor-if)
   /*##########################################################################*
-   * Public bulkload API
+   * Public bulkload APIs
    *##########################################################################*/
 
   /**
    * @brief Create a node with the maximum number of records for bulkloading.
    *
    * @tparam Entry A container of a key/payload pair.
+   * @tparam Verifier A class of functions for verifying entries.
    * @param iter The begin position of target records.
    * @param iter_end The end position of target records.
-   * @param prev_node A left sibling node.
-   * @param this_pid The logical ID of a this node.
-   * @param nodes The container of constructed nodes.
-   * @param is_inner A flag for indicating inner nodes.
-   * @param page_size The page size of nodes.
+   * @param verify An optional function for verifying each entry before it is
+   * stored in this node.
+   * @note This function reserves the space for a highest key and leaves free
+   * space for later modifications.
    */
-  template <class Entry>
+  template <class Entry, class Verifier = std::nullptr_t>
   void
   Bulkload(  //
       BulkIter<Entry>& iter,
       const BulkIter<Entry>& iter_end,
-      NodeHeader* prev_node,
-      PageID this_pid,
-      std::vector<NodeEntry>& nodes,
-      const bool is_inner,
-      const size_t page_size)
+      const Verifier& verify = nullptr)
   {
-    using Payload = std::tuple_element_t<1, Entry>;
-
-    constexpr auto kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarDataSize : sizeof(Key);
-    const size_t is_leaf = (!is_inner) ? 0 : 1;
-    const auto& [leftmost_key, leftmost_key_len] = ParseKey(*iter);
-
-    // extract and insert entries into this node
-    const auto capacity = page_size * 9 / 10;  // leave free space for later modifications
-    auto offset = page_size - kMaxKeyLen;      // reserve the space for a highest key
-    auto node_size = kHeaderLen + kMaxKeyLen + is_leaf * kMaxKeyLen;
+    ReserveHighKey();
+    const auto margin = static_cast<size_t>(page_size_ * kBulkMargin);
+    const auto max_usage = offset_ - kHeaderLen - margin;
     for (; iter < iter_end; ++iter) {
+      if constexpr (!std::is_null_pointer_v<Verifier>) {
+        verify(iter);
+      }
       const auto& [key, payload, key_len, pay_len] = ParseEntry(*iter);
-      const auto rec_len = key_len + sizeof(Payload);
-      const auto total_len = rec_len + kMetaLen;
+      const auto rec_len = key_len + pay_len;
+      if (usage_ + kMetaLen + rec_len > max_usage) break;
 
-      // check whether the node has sufficient space
-      node_size += total_len;
-      if (node_size > capacity) break;
-
-      // insert an entry into this node
-      offset = SetPayload(offset, payload);
-      offset = SetKey(offset, key, key_len);
-      meta_array_[rec_count_++] = Metadata{offset, key_len, rec_len};
-      node_size_ += total_len;
+      offset_ -= rec_len;
+      StoreKey(ShiftAddr(this, offset_), key, key_len);
+      std::memcpy(ShiftAddr(this, offset_ + key_len), GetSrcAddr(payload), pay_len);
+      meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
+      usage_ += kMetaLen + rec_len;
     }
+  }
 
-    // set a lowest key
-    meta_ = meta_array_[0];
-    meta_.rec_len = meta_.key_len;
-    node_size_ += is_leaf * meta_.key_len;
-
-    // link the sibling nodes if exist
-    if (prev_node) {
-      prev_node->LinkNext(this_pid, this, page_size);
-    }
-
-    nodes.emplace_back(leftmost_key, this_pid, leftmost_key_len);
+  /**
+   * @brief Link this node with a right sibling node.
+   *
+   * @param r_pid The page ID of a right sibling node.
+   * @param r_node A right sibling node that has its lowest key.
+   * @note The space for a highest key must be reserved by `Bulkload`.
+   */
+  void
+  LinkSiblingNode(  //
+      const PageID r_pid,
+      const NodeHeader* r_node)
+  {
+    next_ = r_pid;
+    CopyHighKeyFromLowKeyOf(r_node);
   }
 
   /**
    * @brief Link border nodes between partial trees.
    *
    * @tparam MappingTable A class for representing mapping tables.
-   * @param left_pid The page ID of a highest border node in a left tree.
-   * @param right_pid The page ID of a highest border node in a right tree.
+   * @param l_pid The page ID of a highest border node in a left tree.
+   * @param r_pid The page ID of a lowest border node in a right tree.
    * @param m_table A mapping table to resolve page IDs.
-   * @param page_size The page size of nodes.
+   * @note The border nodes must be in the same level.
    */
   template <class MappingTable>
   static void
   LinkVerticalBorderNodes(  //
-      PageID left_pid,
-      PageID right_pid,
-      const MappingTable& m_table,
-      const size_t page_size)
+      PageID l_pid,
+      PageID r_pid,
+      const MappingTable& m_table)
   {
-    if (left_pid == kNullPtr) return;
-
     while (true) {
-      auto* left_node = m_table.template Load<NodeHeader>(left_pid);
-      auto* right_node = m_table.template Load<NodeHeader>(right_pid);
-
-      left_node->LinkNext(right_pid, right_node, page_size);
-      if (left_node->is_inner_ == kLeaf) return;  // all the border nodes are linked
+      auto* l_node = m_table.template Load<NodeHeader>(l_pid);
+      auto* r_node = m_table.template Load<NodeHeader>(r_pid);
+      l_node->LinkSiblingNode(r_pid, r_node);
+      r_node->leftmost_ = 0;
+      if (l_node->level_ == 0) return;  // all the border nodes are linked
 
       // go down to the lower level
-      right_pid = right_node->template GetPayload<PageID>(right_node->meta_array_[0]);
-      left_pid =
-          left_node->template GetPayload<PageID>(left_node->meta_array_[left_node->rec_count_ - 1]);
+      l_pid = l_node->template GetPayload<PageID>(l_node->meta_arr_[l_node->rec_num_ - 1]);
+      r_pid = r_node->template GetPayload<PageID>(r_node->meta_arr_[0]);
     }
   }
 
   /**
-   * @brief Remove the leftmost keys from the leftmost nodes.
+   * @brief Remove the lowest keys from the leftmost inner nodes.
    *
    * @tparam MappingTable A class for representing mapping tables.
-   * @param pid The logical ID of a root node.
+   * @param pid The page ID of a root node.
    * @param m_table A mapping table to resolve page IDs.
-   * @param page_size The page size of nodes.
+   * @note The first record in the leftmost inner nodes does not have a key.
    */
   template <class MappingTable>
   static void
   RemoveLeftmostKeys(  //
-      PageID pid,
-      const MappingTable& m_table,
-      const size_t page_size)
+      const PageID pid,
+      const MappingTable& m_table)
   {
-    while (true) {
-      // remove the lowest key
-      auto* node = m_table.template Load<NodeHeader>(pid);
-      node->meta_ = Metadata{page_size, 0, 0};
-      if (node->is_inner_ == kLeaf) return;
-
-      // remove the leftmost key in a record region of an inner node
-      const auto meta = node->meta_array_[0];
+    for (auto* node = m_table.template Load<NodeHeader>(pid); node->level_ > 0;) {
+      auto& meta = node->meta_arr_[0];
       const auto key_len = meta.key_len;
-      const size_t rec_len = meta.rec_len - key_len;
-      node->meta_array_[0] = Metadata{meta.offset + key_len, 0, rec_len};
-
-      // go down to the lower level
-      pid = node->template GetPayload<PageID>(node->meta_array_[0]);
+      meta = Metadata{meta.offset + key_len, 0, meta.rec_len - key_len};
+      node->usage_ -= key_len;
+      node = m_table.template Load<NodeHeader>(node->template GetPayload<PageID>(meta));
     }
   }
-
-  /**
-   * @brief Link this node and a right sibling node.
-   *
-   * @param right_pid The page ID of a right sibling node.
-   * @param right_node The right sibling node.
-   * @param page_size The page size of nodes.
-   */
-  void
-  LinkNext(  //
-      const PageID right_pid,
-      NodeHeader* right_node,
-      const size_t page_size)
-  {
-    // set a sibling link
-    next_ = right_pid;
-
-    // copy the lowest key in the right node as a highest key in this node
-    const auto low_meta = right_node->meta_;
-    const auto key_len = low_meta.key_len;
-    const auto offset = page_size - key_len;
-    std::memcpy(ShiftAddr(this, offset), right_node->GetKeyAddr(low_meta), key_len);
-    high_meta_ = Metadata{offset, key_len, key_len};
-    node_size_ += key_len;
-  }
-#endif
 
  protected:
   /*##########################################################################*
@@ -622,6 +578,9 @@ class NodeHeader : public PageHeader<Key, Comp>
 
   /// @brief The length of record metadata.
   static constexpr size_t kMetaLen = sizeof(Metadata);
+
+  /// @brief The ratio of free space in bulkloaded nodes.
+  static constexpr double kBulkMargin = 0.05;
 
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};
