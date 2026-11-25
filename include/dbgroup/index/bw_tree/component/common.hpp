@@ -170,7 +170,7 @@ LoadKey(  //
 {
   if constexpr (IsVarLenData<Key>()) {
     using KeyWOPtr = std::remove_pointer_t<Key>;
-    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarDataSize];
+    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
     auto* buf = static_cast<void*>(&tls_key);
     std::memcpy(buf, addr, key_len);
     return static_cast<Key>(buf);
@@ -221,7 +221,7 @@ DeepCopy(  //
     -> T
 {
   if constexpr (IsVarLenData<T>()) {
-    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(kMaxVarDataSize);
+    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(len);
     std::memcpy(ptr, obj, len);
     return ptr;
   } else {
@@ -239,7 +239,7 @@ DeepCopy(  //
  * @tparam Key A target key class.
  * @param key_len The length of a target key.
  * @throws std::invalid_argument If the key length is not in [1,
- * `kMaxVarDataSize`] for variable-length keys or is not `sizeof(Key)` for
+ * `kMaxVarKeySize`] for variable-length keys or is not `sizeof(Key)` for
  * fixed-length keys.
  */
 template <class Key>
@@ -248,8 +248,8 @@ VerifyKeyLength(  //
     const size_t key_len)
 {
   if constexpr (IsVarLenData<Key>()) {
-    if (key_len == 0 || key_len > kMaxVarDataSize) [[unlikely]] {
-      throw std::invalid_argument{"The key length must be in [1, kMaxVarDataSize]."};
+    if (key_len == 0 || key_len > kMaxVarKeySize) [[unlikely]] {
+      throw std::invalid_argument{"The key length must be in [1, kMaxVarKeySize]."};
     }
   } else {
     if (key_len != sizeof(Key)) [[unlikely]] {
@@ -264,7 +264,7 @@ VerifyKeyLength(  //
  * @tparam Payload A target payload class.
  * @param pay_len The length of a target payload.
  * @throws std::invalid_argument If the payload length is greater than
- * `kMaxVarDataSize` for variable-length payloads or is not `sizeof(Payload)`
+ * `kMaxVarPaySize` for variable-length payloads or is not `sizeof(Payload)`
  * for fixed-length payloads.
  */
 template <class Payload>
@@ -273,8 +273,8 @@ VerifyPayloadLength(  //
     const size_t pay_len)
 {
   if constexpr (IsVarLenData<Payload>()) {
-    if (pay_len > kMaxVarDataSize) [[unlikely]] {
-      throw std::invalid_argument{"The payload length must be in [0, kMaxVarDataSize]."};
+    if (pay_len > kMaxVarPaySize) [[unlikely]] {
+      throw std::invalid_argument{"The payload length must be in [0, kMaxVarPaySize]."};
     }
   } else {
     if (pay_len != sizeof(Payload)) [[unlikely]] {

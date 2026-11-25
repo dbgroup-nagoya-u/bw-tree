@@ -33,7 +33,8 @@ sudo apt update && sudo apt install -y build-essential cmake
 - `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads if the number of delta records exceeds this threshold (default `64`).
 - `BW_TREE_MIN_NODE_SIZE`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default `${BW_TREE_PAGE_SIZE} / 16`).
 - `BW_TREE_MAX_MERGED_SIZE`: Merging a node with its right sibling only if their total size does not exceed this threshold (default `${BW_TREE_PAGE_SIZE} / 2`).
-- `BW_TREE_MAX_VARIABLE_DATA_SIZE`: The expected maximum size of a variable-length data (default `128`).
+- `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
+- `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
 - `BW_TREE_RETRY_THRESHOLD`: The maximum number of retries for preventing busy loops (default `10`).
 - `BW_TREE_SLEEP_TIME`: A sleep time for preventing busy loops [us] (default `10`).
 

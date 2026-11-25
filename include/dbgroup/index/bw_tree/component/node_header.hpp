@@ -579,7 +579,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /// @brief The maximum length of keys.
-  static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
+  static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
 
   /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);

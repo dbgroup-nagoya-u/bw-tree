@@ -52,9 +52,15 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   )
 
   set(
-    BW_TREE_MAX_VARIABLE_DATA_SIZE
+    BW_TREE_MAX_VARLEN_KEY_SIZE
     "128" CACHE STRING
-    "The expected maximum size of a variable-length data."
+    "The expected maximum size of a variable-length key."
+  )
+
+  set(
+    BW_TREE_MAX_VARLEN_PAYLOAD_SIZE
+    "128" CACHE STRING
+    "The expected maximum size of a variable-length payload."
   )
 
   set(
@@ -107,7 +113,8 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
     BW_TREE_MIN_NODE_SIZE=${BW_TREE_MIN_NODE_SIZE}
     BW_TREE_MAX_MERGED_SIZE=${BW_TREE_MAX_MERGED_SIZE}
-    BW_TREE_MAX_VARIABLE_DATA_SIZE=${BW_TREE_MAX_VARIABLE_DATA_SIZE}
+    BW_TREE_MAX_VARLEN_KEY_SIZE=${BW_TREE_MAX_VARLEN_KEY_SIZE}
+    BW_TREE_MAX_VARLEN_PAYLOAD_SIZE=${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}
     BW_TREE_RETRY_THRESHOLD=${BW_TREE_RETRY_THRESHOLD}
     BW_TREE_SLEEP_TIME=${BW_TREE_SLEEP_TIME}
   )

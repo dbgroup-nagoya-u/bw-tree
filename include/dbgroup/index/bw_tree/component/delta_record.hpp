@@ -275,8 +275,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetMaxDeltaSize()  //
       -> size_t
   {
-    constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
-    constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarDataSize : sizeof(Payload);
+    constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
+    constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
     constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
     constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + kPtrLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;

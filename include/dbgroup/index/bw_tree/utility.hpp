@@ -68,8 +68,11 @@ constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
 /// other threads if a chain reaches this threshold).
 constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
-/// @brief The maximum size of variable-length data.
-constexpr size_t kMaxVarDataSize = BW_TREE_MAX_VARIABLE_DATA_SIZE;
+/// @brief The maximum size of variable-length keys.
+constexpr size_t kMaxVarKeySize = BW_TREE_MAX_VARLEN_KEY_SIZE;
+
+/// @brief The maximum size of variable-length payloads.
+constexpr size_t kMaxVarPaySize = BW_TREE_MAX_VARLEN_PAYLOAD_SIZE;
 
 /// @brief The maximum number of retries for preventing busy loops.
 constexpr size_t kRetryNum = BW_TREE_RETRY_THRESHOLD;

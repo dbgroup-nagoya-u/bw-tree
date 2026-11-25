@@ -106,7 +106,7 @@ class BwTree
   using PayloadType = Payload;
 
   /// @brief A buffer for receiving payloads from this index.
-  using PayloadBuf = ::dbgroup::index::PayloadBuf<Payload, kMaxVarDataSize>;
+  using PayloadBuf = ::dbgroup::index::PayloadBuf<Payload, kMaxVarPaySize>;
 
   /**
    * @brief A class for iterating through scan results.
@@ -202,16 +202,18 @@ class BwTree
    * @param[out] out A buffer for storing a read payload (ignored if nullptr).
    * @retval true If the key exists.
    * @retval false Otherwise.
+   * @throws std::invalid_argument If the key length is invalid.
    * @note If this function returns false, the contents of `out` are
    * unspecified.
    */
   auto
   Read(  //
       const Key& key,
-      [[maybe_unused]] const size_t key_len,
+      const size_t key_len,
       PayloadBuf* const out)  //
       -> bool
   {
+    component::VerifyKeyLength<Key>(key_len);
     const auto guard = gc_.CreateEpochGuard();
 
     std::vector<PageID> stack{};
@@ -227,6 +229,7 @@ class BwTree
    * @param end_key A tuple of an end key, its length, and its openness
    * (true=closed).
    * @return An iterator for accessing scanned records in forward order.
+   * @throws std::invalid_argument If the length of a given key is invalid.
    * @note The iterator reads each logical node as a snapshot when it reaches
    * the node, and it prevents GC from releasing nodes until it is destroyed.
    */
@@ -236,6 +239,7 @@ class BwTree
       const ScanKey& begin_key = std::nullopt,
       const ScanKey& end_key = std::nullopt)
   {
+    VerifyScanKeys(begin_key, end_key);
     auto guard = gc_.CreateEpochGuard();
 
     const Delta* head{};
@@ -260,6 +264,7 @@ class BwTree
    * @param end_key A tuple of an end key, its length, and its openness
    * (true=closed).
    * @return An iterator for accessing scanned records in backward order.
+   * @throws std::invalid_argument If the length of a given key is invalid.
    * @note The iterator reads each logical node as a snapshot when it reaches
    * the node, and it prevents GC from releasing nodes until it is destroyed.
    */
@@ -269,6 +274,7 @@ class BwTree
       const ScanKey& begin_key = std::nullopt,
       const ScanKey& end_key = std::nullopt)
   {
+    VerifyScanKeys(begin_key, end_key);
     auto guard = gc_.CreateEpochGuard();
 
     const Delta* head{};
@@ -298,6 +304,7 @@ class BwTree
    * @param pay_len The length of a target payload.
    * @param merger A function for merging payloads when the key exists (ignored
    * if nullptr).
+   * @throws std::invalid_argument If the key/payload length is invalid.
    * @note This function is the same as `Upsert` because a delta-chain must be
    * traversed to compute the usage of a node regardless of uniqueness checks.
    */
@@ -325,6 +332,7 @@ class BwTree
    * (ignored if nullptr).
    * @retval true If the key exists (i.e., the record is updated).
    * @retval false Otherwise (i.e., the record is inserted).
+   * @throws std::invalid_argument If the key/payload length is invalid.
    * @note `merger` may be called multiple times due to retries, so it must not
    * have side effects.
    */
@@ -338,7 +346,8 @@ class BwTree
       Merger<Payload, Payload> merger = nullptr)  //
       -> bool
   {
-    assert(pay_len <= kMaxPayLen);
+    component::VerifyKeyLength<Key>(key_len);
+    component::VerifyPayloadLength<Payload>(pay_len);
     const auto guard = gc_.CreateEpochGuard();
 
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
@@ -408,6 +417,7 @@ class BwTree
    * nullptr).
    * @retval true If a new record is inserted.
    * @retval false If the key exists.
+   * @throws std::invalid_argument If the key/payload length is invalid.
    */
   auto
   Insert(  //
@@ -418,7 +428,8 @@ class BwTree
       PayloadBuf* const old = nullptr)  //
       -> bool
   {
-    assert(pay_len <= kMaxPayLen);
+    component::VerifyKeyLength<Key>(key_len);
+    component::VerifyPayloadLength<Payload>(pay_len);
     const auto guard = gc_.CreateEpochGuard();
 
     const auto rec_len = key_len + pay_len + kMetaLen;
@@ -457,6 +468,7 @@ class BwTree
    * @param[in] merger A function for merging payloads (ignored if nullptr).
    * @retval true If the key exists (i.e., the record is updated).
    * @retval false Otherwise.
+   * @throws std::invalid_argument If the key/payload length is invalid.
    * @note `merger` may be called multiple times due to retries, so it must not
    * have side effects.
    */
@@ -470,7 +482,8 @@ class BwTree
       Merger<Payload, Payload> merger = nullptr)  //
       -> bool
   {
-    assert(pay_len <= kMaxPayLen);
+    component::VerifyKeyLength<Key>(key_len);
+    component::VerifyPayloadLength<Payload>(pay_len);
     const auto guard = gc_.CreateEpochGuard();
 
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
@@ -532,6 +545,7 @@ class BwTree
    * nullptr).
    * @retval true If the record is deleted.
    * @retval false If the key does not exist.
+   * @throws std::invalid_argument If the key length is invalid.
    */
   auto
   Delete(  //
@@ -540,6 +554,7 @@ class BwTree
       PayloadBuf* const old = nullptr)  //
       -> bool
   {
+    component::VerifyKeyLength<Key>(key_len);
     const auto guard = gc_.CreateEpochGuard();
 
     auto* delete_d = new (GetRecPage(Delta::GetDeltaSize(key_len, 0))) Delta{key, key_len};
@@ -962,11 +977,11 @@ class BwTree
      *########################################################################*/
 
     /// @brief The maximum length of keys.
-    static constexpr size_t kMaxKeySize = IsVarLenData<Key>() ? kMaxVarDataSize : sizeof(Key);
+    static constexpr size_t kMaxKeySize = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
 
     /// @brief The maximum length of payloads.
     static constexpr size_t kMaxPaySize =
-        IsVarLenData<Payload>() ? kMaxVarDataSize : sizeof(Payload);
+        IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
 
     /// @brief A comparator for keys.
     static constexpr Comp kLess{};
@@ -1283,13 +1298,13 @@ class BwTree
   static constexpr uintptr_t kNullPtr = 0;
 
   /// @brief The maximum length of keys.
-  static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarDataSize : sizeof(Key);
+  static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarKeySize : sizeof(Key);
 
   /// @brief The length of payloads.
   static constexpr size_t kPayLen = sizeof(Payload);
 
   /// @brief The maximum length of payloads.
-  static constexpr size_t kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarDataSize : kPayLen;
+  static constexpr size_t kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarPaySize : kPayLen;
 
   /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
@@ -2648,6 +2663,26 @@ class BwTree
       throw std::invalid_argument{"The maximum size of merged nodes is too large."};
     }
     return static_cast<uint32_t>(page_size);
+  }
+
+  /**
+   * @brief Check whether given scan keys have valid lengths.
+   *
+   * @param begin_key A tuple of a begin key, its length, and its openness.
+   * @param end_key A tuple of an end key, its length, and its openness.
+   * @throws std::invalid_argument If the length of a given key is invalid.
+   */
+  static void
+  VerifyScanKeys(  //
+      const ScanKey& begin_key,
+      const ScanKey& end_key)
+  {
+    if (begin_key) {
+      component::VerifyKeyLength<Key>(std::get<1>(*begin_key));
+    }
+    if (end_key) {
+      component::VerifyKeyLength<Key>(std::get<1>(*end_key));
+    }
   }
 
   /**
