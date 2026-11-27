@@ -146,6 +146,42 @@ struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarg
   static constexpr bool kReusePages = kReuse;
 };
 
+/**
+ * @brief A type function for adding a target class to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam Target A target class to be added.
+ */
+template <class GC, class Target>
+struct AddGCTarget;
+
+/**
+ * @brief A type function for adding a target class to garbage collectors.
+ *
+ * @tparam GCTemplate A class template of garbage collectors (or their builders).
+ * @tparam Targets Target classes of garbage collectors.
+ * @tparam Target A target class to be added.
+ * @note This function does not add `Target` if `Targets` contains it.
+ */
+template <template <class...> class GCTemplate, class... Targets, class Target>
+struct AddGCTarget<GCTemplate<Targets...>, Target> {
+  /// @brief A class of garbage collectors (or their builders) containing `Target`.
+  using type = std::conditional_t<(std::is_same_v<Targets, Target> || ...),
+                                  GCTemplate<Targets...>,
+                                  GCTemplate<Targets..., Target>>;
+};
+
+/**
+ * @brief An alias for adding a target class to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam Target A target class to be added.
+ */
+template <class GC, class Target>
+using AddGCTarget_t = typename AddGCTarget<GC, Target>::type;
+
 /*############################################################################*
  * Internal utility functions
  *############################################################################*/
