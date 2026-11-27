@@ -208,53 +208,86 @@ class DeltaChain
   }
 
   /**
-   * @brief Traverse a delta-chain to search a live index-entry with a given
-   * key.
+   * @brief Traverse a delta-chain to check whether the index-entry of a
+   * removed node can be deleted from its parent.
    *
-   * @param[in] delta The head record in a valid delta-chain.
-   * @param[in] key A separator key to be searched.
-   * @param[out] out_ptr A delta record or a base node that may have the entry.
-   * @retval kRecordFound If a delta record (in out_ptr) has the given key.
-   * @retval kRecordNotFound If the index-entry has been deleted.
-   * @retval kReachBaseNode If a base node (in out_ptr) may have the given key.
+   * @tparam InnerNode A class of inner nodes.
+   * @param delta The head record in a valid delta-chain of a parent node.
+   * @param del_key The lowest key of the removed node.
+   * @param removed_node A consolidated node to be removed.
+   * @param removed_pid The page ID of the removed node.
+   * @retval true If the parent has a live and deletable index-entry for the
+   * removed node and does not route the highest key of the removed node to it.
+   * @retval false Otherwise.
+   * @note The index-delete delta of the removed node only covers its current
+   * key range. If the parent still routes the keys beyond the range to the
+   * removed node (e.g., the index-entry of its split-right node has not been
+   * inserted yet, or an index-entry delta keeps a stale key range), removing
+   * the node lets the parent route them to the released page ID.
    */
+  template <class InnerNode>
   static auto
-  SearchIndexEntry(  //
+  CanDeleteIndexEntry(  //
       const DeltaRecord* delta,
-      const Key& key,
-      uintptr_t& out_ptr)  //
-      -> ReturnCode
+      const Key& del_key,
+      const Node* removed_node,
+      const PageID removed_pid)  //
+      -> bool
   {
+    const auto& high_key = removed_node->GetHighKey();
+    const auto* high = high_key ? &(*high_key) : nullptr;  // null if checked
+    auto del_found = false;
+    const auto has_entry = [&](const InnerNode* node) -> bool {
+      const auto [rc, pos] = node->SearchRecord(del_key);
+      return rc == kRecordFound                  //
+             && (pos > 0 || node->IsLeftmost())  //
+             && node->GetChild(pos) == removed_pid;
+    };
+    const auto routes_high_key = [&](const InnerNode* node) -> bool {
+      return node->GetChild(node->SearchChild(*high, kClosed)) == removed_pid;
+    };
+
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
-        case kInsert: {
-          if (delta->HasSameKey(key)) {
-            out_ptr = reinterpret_cast<uintptr_t>(delta);
-            return kRecordFound;
-          }
-          break;
-        }
+        case kInsert:
         case kDelete: {
-          if (delta->HasSameKey(key)) return kRecordNotFound;
+          const auto child = delta->template GetPayload<PageID>();
+          if (!del_found && delta->HasSameKey(del_key)) {
+            if (delta->GetDeltaType() == kDelete || child != removed_pid) return false;
+            del_found = true;
+          }
+          if (high && delta->Include(*high, kClosed)) {
+            if (child == removed_pid) return false;
+            high = nullptr;
+          }
           break;
         }
         case kMerge: {
-          if (delta->Include(key, kClosed)) {
-            out_ptr = delta->template GetPayload<uintptr_t>();
-            return kReachBaseNode;
+          const auto* node = delta->template GetPayload<const InnerNode*>();
+          if (!del_found && delta->Include(del_key, kClosed)) {
+            if (!has_entry(node)) return false;
+            del_found = true;
+          }
+          if (high && delta->IsInSibling(*high, kClosed)) {
+            high = nullptr;
+          } else if (high && delta->Include(*high, kClosed)) {
+            if (routes_high_key(node)) return false;
+            high = nullptr;
           }
           break;
         }
-        case kReserveMerge:
-        case kAbortMerge: {
-          break;  // these deltas do not have any index-entry
+        case kNotDelta: {
+          const auto* node = static_cast<const InnerNode*>(AsNode(delta));
+          if (high && !node->IsInSibling(*high, kClosed) && routes_high_key(node)) {
+            return false;
+          }
+          return del_found || has_entry(node);
         }
-        case kNotDelta:
         default: {
-          out_ptr = reinterpret_cast<uintptr_t>(delta);
-          return kReachBaseNode;
+          break;  // the other deltas do not have any index-entry
         }
       }
+      if (del_found && !high) return true;
     }
   }
 

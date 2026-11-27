@@ -2377,9 +2377,10 @@ class BwTree
    * @param del_key The lowest key of the removed node.
    * @param stack A stack of traversed nodes.
    * @retval true If the index-entry is deleted.
-   * @retval false If the parent does not have the index-entry or it is the
+   * @retval false If the parent does not have the index-entry, it is the
    * lowest key of the parent (i.e., the removed node is leftmost in its
-   * parent).
+   * parent), or the parent does not have the index-entry of the split-right
+   * node of the removed node yet.
    */
   auto
   TryDeleteIndexEntry(  //
@@ -2396,7 +2397,10 @@ class BwTree
     const auto level = removed_node->GetLevel() + 1;
     while (SearchNode(stack, del_key, kClosed, level)) {
       const auto* head = GetHead(del_key, kClosed, stack);
-      if (!HasIndexEntry(head, del_key, removed_pid)) break;
+      if (!DeltaChain::template CanDeleteIndexEntry<InnerNode>(head, del_key, removed_node,
+                                                               removed_pid)) {
+        break;
+      }
 
       delete_d->SetNext(head, -rec_len, -1);
       if (mapping_table_->CAS(stack.back(), head, delete_d)) {
@@ -2410,44 +2414,6 @@ class BwTree
 
     ReleaseRecPage(delete_d);
     return false;
-  }
-
-  /**
-   * @brief Check whether a parent node has a live index-entry for a child.
-   *
-   * @param head The head of a valid parent node.
-   * @param key A separator key to be searched.
-   * @param child The page ID of a child node.
-   * @retval true If the parent has a live and deletable index-entry for the
-   * child.
-   * @retval false Otherwise.
-   */
-  auto
-  HasIndexEntry(  //
-      const Delta* head,
-      const Key& key,
-      const PageID child) const  //
-      -> bool
-  {
-    uintptr_t out_ptr{};
-    switch (DeltaChain::SearchIndexEntry(head, key, out_ptr)) {
-      case ReturnCode::kRecordFound: {
-        const auto found_pid =
-            reinterpret_cast<const Delta*>(out_ptr)->template GetPayload<PageID>();
-        return found_pid == child;
-      }
-      case ReturnCode::kReachBaseNode: {
-        const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
-        const auto [rc, pos] = node->SearchRecord(key);
-        return rc == ReturnCode::kRecordFound      //
-               && (pos > 0 || node->IsLeftmost())  //
-               && node->GetChild(pos) == child;
-      }
-      case ReturnCode::kRecordNotFound:
-      default: {
-        return false;
-      }
-    }
   }
 
   /**
