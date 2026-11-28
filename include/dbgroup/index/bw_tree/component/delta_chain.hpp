@@ -84,11 +84,11 @@ class DeltaChain
           }
           break;
         }
-        case kRemoveNode: {
+        [[unlikely]] case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
         }
-        case kMerge: {
+        [[unlikely]] case kMerge: {
           const auto* merged_node = delta->template GetPayload<const Header*>();
           if (delta->IsInSibling(key, closed)) {
             out_ptr = merged_node->template GetNext<uintptr_t>();
@@ -100,11 +100,11 @@ class DeltaChain
           }
           break;  // a target key is in the left part
         }
-        case kAbortMerge: {
+        [[unlikely]] case kAbortMerge: {
           aborted = true;
           break;
         }
-        case kReserveMerge: {
+        [[unlikely]] case kReserveMerge: {
           if (WaitMerging(delta, key, closed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
@@ -167,11 +167,11 @@ class DeltaChain
           }
           break;
         }
-        case kRemoveNode: {
+        [[unlikely]] case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
         }
-        case kMerge: {
+        [[unlikely]] case kMerge: {
           const auto* merged_node = delta->template GetPayload<const Header*>();
           if (delta->IsInSibling(key, kClosed)) {
             out_ptr = merged_node->template GetNext<uintptr_t>();
@@ -183,11 +183,11 @@ class DeltaChain
           }
           break;  // a target key is in the left part
         }
-        case kAbortMerge: {
+        [[unlikely]] case kAbortMerge: {
           aborted = true;
           break;
         }
-        case kReserveMerge: {
+        [[unlikely]] case kReserveMerge: {
           if (WaitMerging(delta, key, kClosed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;
@@ -316,11 +316,11 @@ class DeltaChain
 
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
-        case kRemoveNode: {
+        [[unlikely]] case kRemoveNode: {
           out_ptr = delta->template GetPayload<uintptr_t>();
           return kKeyIsInSibling;
         }
-        case kMerge: {
+        [[unlikely]] case kMerge: {
           if (delta->IsInSibling(key, closed)) {
             const auto* merged_node = delta->template GetPayload<const Header*>();
             out_ptr = merged_node->template GetNext<uintptr_t>();
@@ -328,11 +328,11 @@ class DeltaChain
           }
           return kReachBaseNode;
         }
-        case kAbortMerge: {
+        [[unlikely]] case kAbortMerge: {
           aborted = true;
           break;
         }
-        case kReserveMerge: {
+        [[unlikely]] case kReserveMerge: {
           if (WaitMerging(delta, key, closed, aborted)) {
             out_ptr = delta->template GetPayload<uintptr_t>();
             return kKeyIsInSibling;

@@ -464,7 +464,7 @@ class BwTree
 
       delta->SetLowKey(is_lowest);
       delta->SetNext(head, diff, found ? 0 : 1);
-      if (mapping_table_->CAS(stack.back(), head, delta)) {
+      if (mapping_table_->CAS(stack.back(), head, delta)) [[likely]] {
         auto* unused = (delta == write_d) ? merged_d : write_d;
         if (unused) {
           FreeDelta(unused);
@@ -523,7 +523,7 @@ class BwTree
 
       insert_d->SetLowKey(is_lowest);
       insert_d->SetNext(head, static_cast<int64_t>(is_lowest ? pay_len : rec_len), 1);
-      if (mapping_table_->CAS(stack.back(), head, insert_d)) {
+      if (mapping_table_->CAS(stack.back(), head, insert_d)) [[likely]] {
         if (insert_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(insert_d, stack);
         }
@@ -599,7 +599,7 @@ class BwTree
       const auto diff = static_cast<int64_t>(len - cur->len);
       modify_d->SetLowKey(is_lowest);
       modify_d->SetNext(head, diff, 0);
-      if (mapping_table_->CAS(stack.back(), head, modify_d)) {
+      if (mapping_table_->CAS(stack.back(), head, modify_d)) [[likely]] {
         if (modify_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<LeafNode>(modify_d, stack);
         }
@@ -649,7 +649,7 @@ class BwTree
       const auto del_len = is_lowest ? out->len : key_len + out->len + kMetaLen;
       delete_d->SetLowKey(is_lowest);
       delete_d->SetNext(head, -static_cast<int64_t>(del_len), -1);
-      if (mapping_table_->CAS(stack.back(), head, delete_d)) {
+      if (mapping_table_->CAS(stack.back(), head, delete_d)) [[likely]] {
         if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)
             || delete_d->GetLiveRecordCount() == 0) {  // try merging an empty node
           TrySMOs<LeafNode>(delete_d, stack);
@@ -1430,7 +1430,9 @@ class BwTree
     if constexpr (DeltaPage::kReusePages) {
       // reuse delta records only for fixed-length keys/payloads
       assert(size <= kDeltaRecSize);
-      if (tls_delta_page_) return std::exchange(tls_delta_page_, nullptr);
+      if (tls_delta_page_) [[unlikely]] {
+        return std::exchange(tls_delta_page_, nullptr);
+      }
       auto* page = gc_->template GetPageIfPossible<DeltaPage>();
       if (page) return page;
       return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
@@ -1532,7 +1534,9 @@ class BwTree
     while (true) {
       const auto* head = mapping_table_->template Load<Delta>(pid);
       delta->SetNext(head, diff, live_diff);
-      if (mapping_table_->CAS(pid, head, delta)) return;
+      if (mapping_table_->CAS(pid, head, delta)) [[likely]] {
+        return;
+      }
     }
   }
 
@@ -1648,7 +1652,7 @@ class BwTree
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = mapping_table_->template Load<Delta>(stack.back());
       const auto rc = DeltaChain::SearchChildNode(head, key, closed, out_ptr);
-      if (rc == ReturnCode::kKeyIsInSibling) {
+      if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
         stack.back() = out_ptr;
         continue;
       }
@@ -1694,7 +1698,7 @@ class BwTree
         case ReturnCode::kRecordNotFound: {
           return false;
         }
-        case ReturnCode::kKeyIsInSibling: {
+        [[unlikely]] case ReturnCode::kKeyIsInSibling: {
           stack.back() = out_ptr;
           continue;
         }
@@ -1749,7 +1753,7 @@ class BwTree
           is_lowest = reinterpret_cast<const Delta*>(out_ptr)->IsLowKey();
           break;
         }
-        case ReturnCode::kKeyIsInSibling: {
+        [[unlikely]] case ReturnCode::kKeyIsInSibling: {
           stack.back() = out_ptr;
           continue;
         }
@@ -1788,7 +1792,8 @@ class BwTree
   {
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = LoadValidHead(stack.back());
-      if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling) {
+      if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
+          [[likely]] {
         return head;
       }
       stack.back() = out_ptr;
@@ -1812,7 +1817,9 @@ class BwTree
     while (true) {
       for (size_t i = 1; true; ++i) {
         const auto* head = mapping_table_->template Load<Delta>(pid);
-        if (!head->NeedWaitSMOs(max_usage_)) return head;
+        if (!head->NeedWaitSMOs(max_usage_)) [[likely]] {
+          return head;
+        }
         if (i >= kRetryNum) break;
         CPP_UTILITY_SPINLOCK_HINT
       }
@@ -1866,7 +1873,7 @@ class BwTree
       }
 
       const auto rc = DeltaChain::SearchRightmost(head, out_ptr);
-      if (rc == ReturnCode::kKeyIsInSibling) {
+      if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
         stack.back() = out_ptr;
       } else if (rc == ReturnCode::kRecordFound) {
         const auto* entry_d = reinterpret_cast<const Delta*>(out_ptr);
@@ -1968,7 +1975,7 @@ class BwTree
 
     if (rc == kTrySplit) {
       Split(new_node, r_node, stack);
-    } else if (!mapping_table_->CASStrong(pid, head, new_node)) {
+    } else if (!mapping_table_->CASStrong(pid, head, new_node)) [[unlikely]] {
       FreeNode(new_node);
       return;
     }
@@ -2119,7 +2126,7 @@ class BwTree
     const auto rec_len = r_node->GetLowKeyLen() + kPtrLen + kMetaLen;
     const auto level = r_node->GetLevel() + 1;
     while (true) {
-      if (!SearchNode(stack, key, kClosed, level)) {
+      if (!SearchNode(stack, key, kClosed, level)) [[unlikely]] {  // split the root
         if (!TryRootSplit(entry_d, l_pid)) continue;
         FreeDelta(entry_d);
         return;
@@ -2128,7 +2135,9 @@ class BwTree
       while (true) {
         const auto* head = GetHead(key, kClosed, stack);
         entry_d->SetNext(head, rec_len, 1);
-        if (!mapping_table_->CAS(stack.back(), head, entry_d)) continue;
+        if (!mapping_table_->CAS(stack.back(), head, entry_d)) [[unlikely]] {
+          continue;
+        }
 
         if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
           TrySMOs<InnerNode>(entry_d, stack);
@@ -2213,7 +2222,7 @@ class BwTree
     auto* reserve_d = new (AllocDelta(Delta::GetDeltaSize()))  //
         Delta{DeltaType::kReserveMerge, level, l_pid};
     reserve_d->SetNext(l_node, diff, live_diff);
-    if (!mapping_table_->CASStrong(l_pid, head, reserve_d)) {
+    if (!mapping_table_->CASStrong(l_pid, head, reserve_d)) [[unlikely]] {
       FreeNode(l_node);
       FreeNode(sib_node);
       FreeDelta(reserve_d);
@@ -2225,7 +2234,7 @@ class BwTree
     auto* remove_d = new (AllocDelta(Delta::GetDeltaSize()))  //
         Delta{DeltaType::kRemoveNode, level, l_pid};
     remove_d->SetNext(sib_node, 0, 0);
-    if (!mapping_table_->CASStrong(r_pid, r_head, remove_d)) {
+    if (!mapping_table_->CASStrong(r_pid, r_head, remove_d)) [[unlikely]] {
       FreeNode(sib_node);
       FreeDelta(remove_d);
       AbortMerge<NodeT>(diff, live_diff, stack);
@@ -2326,7 +2335,7 @@ class BwTree
       }
 
       delete_d->SetNext(head, -rec_len, -1);
-      if (mapping_table_->CAS(stack.back(), head, delete_d)) {
+      if (mapping_table_->CAS(stack.back(), head, delete_d)) [[likely]] {
         if (delete_d->NeedConsolidation(delta_threshold_, max_usage_)
             || delete_d->GetLiveRecordCount() <= 1) {  // try merging a node with one child
           TrySMOs<InnerNode>(delete_d, stack);
@@ -2585,17 +2594,17 @@ class BwTree
       const size_t page_size)  //
       -> uint32_t
   {
-    if (page_size < k512 || k64Ki < page_size || !std::has_single_bit(page_size)) {
+    if (page_size < k512 || k64Ki < page_size || !std::has_single_bit(page_size)) [[unlikely]] {
       throw std::invalid_argument{"The page size must be 512, 1024, 2048, ..., or 65536."};
     }
-    if (page_size / 4 < kMaxKeyLen + kMaxPayLen) {
+    if (page_size / 4 < kMaxKeyLen + kMaxPayLen) [[unlikely]] {
       throw std::invalid_argument{"The page size is too small for keys and payloads."};
     }
     const auto threshold = GetDeltaRecordThreshold(page_size);
-    if (threshold == 0 || kMaxDeltaRecordNum < threshold) {
+    if (threshold == 0 || kMaxDeltaRecordNum < threshold) [[unlikely]] {
       throw std::invalid_argument{"The threshold of delta records is out of range."};
     }
-    if (page_size - kHeaderLen < GetMaxMergedSize(page_size)) {
+    if (page_size - kHeaderLen < GetMaxMergedSize(page_size)) [[unlikely]] {
       throw std::invalid_argument{"The maximum size of merged nodes is too large."};
     }
     return static_cast<uint32_t>(page_size);
