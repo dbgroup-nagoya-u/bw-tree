@@ -18,6 +18,7 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
 
 // C++ standard libraries
+#include <bit>
 #include <chrono>
 #include <cstddef>
 
@@ -41,21 +42,6 @@ constexpr double kDefaultLeafFillFactor = 0.9;
 
 /// @brief The default fill factor of inner nodes for bulkloading.
 constexpr double kDefaultInnerFillFactor = 0.9;
-
-/**
- * @brief Compute the binary logarithm of a given value.
- *
- * @param val A target value.
- * @return The binary logarithm of a given value (rounded down).
- */
-constexpr auto
-Log2(                  //
-    const size_t val)  //
-    -> size_t
-{
-  if (val == 0) return 0;
-  return (val == 1) ? 0 : Log2(val >> 1UL) + 1;
-}
 
 /*############################################################################*
  * Tuning parameters for Bw-tree

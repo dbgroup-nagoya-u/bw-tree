@@ -425,6 +425,71 @@ class DeltaChain
   }
 
   /**
+   * @brief Traverse a delta-chain to collect the child nodes of an inner node.
+   *
+   * @tparam InnerNode A class of inner nodes.
+   * @param[in] delta The head record in a delta-chain of an inner node.
+   * @param[out] pids A container for storing the page IDs of child nodes.
+   * @note Logically deleted index-entries hide removed nodes, which have been
+   * already released by GC.
+   */
+  template <class InnerNode>
+  static void
+  CollectChildren(  //
+      const DeltaRecord* delta,
+      std::vector<PageID>& pids)
+  {
+    std::vector<const Header*> nodes{};
+    std::array<Record, kMaxDeltaRecordNum> records;
+    const auto rec_num = Sort(delta, records, nodes);
+    for (size_t j = 0; j < rec_num; ++j) {
+      const auto* rec = records[j].ptr;
+      if (rec->GetDeltaType() == kInsert) {
+        pids.emplace_back(rec->template GetPayload<PageID>());
+      }
+    }
+
+    for (const auto* page : nodes) {
+      const auto* node = static_cast<const InnerNode*>(page);
+      size_t i = 0;
+      if (node->IsLeftmost()) {
+        pids.emplace_back(node->GetChild(i++));  // the leftmost child does not have a key
+      }
+      for (; i < node->GetRecordCount(); ++i) {
+        const auto& key = node->GetKey(i);
+        auto updated = false;
+        for (size_t j = 0; j < rec_num && !updated; ++j) {
+          updated = !kLess(key, records[j].key) && !kLess(records[j].key, key);
+        }
+        if (!updated) {
+          pids.emplace_back(node->GetChild(i));
+        }
+      }
+    }
+  }
+
+  /**
+   * @brief Traverse a delta-chain to get its bottom base node.
+   *
+   * @param delta The head record in a delta-chain.
+   * @return The bottom base node (i.e., the one that has the lowest key of a
+   * logical node).
+   * @note This function skips the base nodes held by merge deltas (i.e., the
+   * right parts of a logical node).
+   */
+  [[nodiscard]]
+  static auto
+  GetBaseNode(                   //
+      const DeltaRecord* delta)  //
+      -> const Node*
+  {
+    while (delta->GetDeltaType() != kNotDelta) {
+      delta = delta->GetNext();
+    }
+    return AsNode(delta);
+  }
+
+  /**
    * @brief Check whether a given node is reserved for merging its right
    * sibling.
    *
@@ -499,6 +564,13 @@ class DeltaChain
   }
 
  private:
+  /*##########################################################################*
+   * Internal constants
+   *##########################################################################*/
+
+  /// @brief A comparator for keys.
+  static constexpr Comp kLess{};
+
   /*##########################################################################*
    * Internal utilities
    *##########################################################################*/

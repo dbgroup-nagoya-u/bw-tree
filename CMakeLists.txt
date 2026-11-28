@@ -29,7 +29,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   set(
     BW_TREE_DELTA_RECORD_NUM_THRESHOLD
-    "(2 * Log2(page_size / 256))" CACHE STRING
+    "(2UL * std::countr_zero(page_size >> 8UL))" CACHE STRING
     "Invoking consolidation if the number of delta records exceeds this threshold (an expression of page_size)."
   )
 

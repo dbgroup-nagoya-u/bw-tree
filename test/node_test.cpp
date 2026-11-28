@@ -86,14 +86,14 @@ class NodeFixture : public testing::Test
    *##########################################################################*/
 
   static auto
-  GetPage()  //
+  AllocPage()  //
       -> void*
   {
     return ::operator new(kPageSize, GetAlignValOnVirtualPages(kPageSize));
   }
 
   static void
-  ReleasePage(  //
+  FreePage(  //
       void* page)
   {
     ::operator delete(page, GetAlignValOnVirtualPages(kPageSize));
@@ -106,7 +106,7 @@ class NodeFixture : public testing::Test
   void
   VerifyInitialRootConstructor()
   {
-    auto* node = new (GetPage()) LeafNode{kPageSize};
+    auto* node = new (AllocPage()) LeafNode{kPageSize};
 
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
     EXPECT_EQ(0, node->GetRecordCount());
@@ -114,7 +114,7 @@ class NodeFixture : public testing::Test
     EXPECT_EQ(0, node->GetLowKeyLen());
     EXPECT_FALSE(node->GetHighKey());
 
-    ReleasePage(node);
+    FreePage(node);
   }
 
   void
@@ -122,7 +122,7 @@ class NodeFixture : public testing::Test
   {
     constexpr bool kLeftmost = true;
     constexpr size_t kLevel = 1;
-    auto* node = new (GetPage()) InnerNode{kPageSize, kLeftmost, kLevel};
+    auto* node = new (AllocPage()) InnerNode{kPageSize, kLeftmost, kLevel};
 
     EXPECT_EQ(DeltaType::kNotDelta, node->GetDeltaType());
     EXPECT_EQ(0, node->GetRecordCount());
@@ -130,7 +130,7 @@ class NodeFixture : public testing::Test
     EXPECT_EQ(0, node->GetLowKeyLen());
     EXPECT_FALSE(node->GetHighKey());
 
-    ReleasePage(node);
+    FreePage(node);
   }
 
   /*##########################################################################*

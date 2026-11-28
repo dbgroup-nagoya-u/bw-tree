@@ -76,15 +76,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @brief A class to sort delta records.
    *
    */
-  struct Record {
-    /// @brief The key of a delta record.
-    /// @note For variable-length keys, this refers to the key region in the
-    /// delta record.
-    Key key;
-
-    /// @brief The address of a delta record.
-    const DeltaRecord* ptr;
-  };
+  struct Record;
 
   /*##########################################################################*
    * Public constants
@@ -629,6 +621,20 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     arr[i] = std::move(cur);
   }
 
+  /*##########################################################################*
+   * Public class definitions
+   *##########################################################################*/
+
+  struct Record {
+    /// @brief The key of a delta record.
+    /// @note For variable-length keys, this refers to the key region in the
+    /// delta record.
+    Key key;
+
+    /// @brief The address of a delta record.
+    const DeltaRecord* ptr;
+  };
+
  private:
   /*##########################################################################*
    * Internal constants
@@ -700,9 +706,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// @brief Metadata of a highest key (only for index-entry/index-delete/merge
   /// deltas).
   Metadata high_meta_{};
-
-  /// @brief An actual data block for records.
-  std::byte data_block_[0];
 };
 
 }  // namespace dbgroup::index::bw_tree::component

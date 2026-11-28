@@ -71,7 +71,7 @@ class DeltaRecordFixture : public testing::Test
   using LeafNode = component::LeafNode<Key, KeyComp>;
   using Record = typename Delta::Record;
 
-  /// a deleter for pages allocated by `GetPage`.
+  /// a deleter for pages allocated by `AllocPage`.
   struct PageDeleter {
     void
     operator()(Delta* page) const
@@ -113,7 +113,7 @@ class DeltaRecordFixture : public testing::Test
    *##########################################################################*/
 
   static auto
-  GetPage()  //
+  AllocPage()  //
       -> void*
   {
     return ::operator new(Delta::template GetMaxDeltaSize<Payload>());
@@ -127,7 +127,7 @@ class DeltaRecordFixture : public testing::Test
       -> DeltaPtr
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto* raw_p = new (GetPage())
+    auto* raw_p = new (AllocPage())
         Delta{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
     return DeltaPtr{raw_p};
   }
@@ -138,7 +138,7 @@ class DeltaRecordFixture : public testing::Test
       -> DeltaPtr
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto* raw_p = new (GetPage()) Delta{key, key_len};
+    auto* raw_p = new (AllocPage()) Delta{key, key_len};
 
     return DeltaPtr{raw_p};
   }
@@ -157,7 +157,7 @@ class DeltaRecordFixture : public testing::Test
     LeafNode* r_node = nullptr;
     LeafNode::CopyRecordFrom(node, dummy_d.get(), r_node);
 
-    auto* raw_p = new (GetPage()) Delta{type, node, dummy_pid};
+    auto* raw_p = new (AllocPage()) Delta{type, node, dummy_pid};
     ::operator delete(page, GetAlignValOnVirtualPages(kDefaultPageSize));
     return DeltaPtr{raw_p};
   }
@@ -225,7 +225,7 @@ class DeltaRecordFixture : public testing::Test
   VerifyRemoveNodeConstructor()
   {
     constexpr size_t kLeafLevel = 0;
-    DeltaPtr delta{new (GetPage()) Delta{kRemoveNode, kLeafLevel}};
+    DeltaPtr delta{new (AllocPage()) Delta{kRemoveNode, kLeafLevel}};
 
     EXPECT_EQ(kRemoveNode, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
