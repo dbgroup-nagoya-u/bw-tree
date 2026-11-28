@@ -21,13 +21,13 @@
 #include <gtest/gtest.h>
 
 // our libraries
-#include <dbgroup/index_fixtures/common.hpp>
-#include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>  // IWYU pragma: keep
+#include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>
+#include <dbgroup/index_fixtures/utility.hpp>
 
 namespace dbgroup::index::test
 {
 /*############################################################################*
- * Preparation for typed testing
+ * Instantiation of type-parameterized tests
  *############################################################################*/
 
 template <class K, class V, class C>
@@ -42,12 +42,6 @@ using TestTargets = ::testing::Types<  //
     IndexInfo<Index, UInt8, VarPay>,   // varlen payloads
     IndexInfo<Index, Var, VarPay>      // varlen keys/payloads
     >;
-TYPED_TEST_SUITE(IndexMultiThreadFixture, TestTargets);
-
-/*############################################################################*
- * Unit test definitions
- *############################################################################*/
-
-#include <dbgroup/index_fixtures/index_fixture_multi_thread_test_definitions.hpp>
+INSTANTIATE_TYPED_TEST_SUITE_P(BwTree, IndexMultiThreadFixture, TestTargets);
 
 }  // namespace dbgroup::index::test

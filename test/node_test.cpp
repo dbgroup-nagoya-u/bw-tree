@@ -23,7 +23,7 @@
 
 // our libraries
 #include <dbgroup/constants.hpp>
-#include <dbgroup/index_fixtures/common.hpp>
+#include <dbgroup/index_fixtures/utility.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
