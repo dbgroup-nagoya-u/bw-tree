@@ -73,8 +73,8 @@ constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
  * `page_size`.
  */
 constexpr auto
-GetDeltaRecordThreshold(                      //
-    [[maybe_unused]] const size_t page_size)  //
+GetDeltaRecordThreshold(                               //
+    [[maybe_unused]] const size_t page_size) noexcept  //
     -> size_t
 {
   return BW_TREE_DELTA_RECORD_NUM_THRESHOLD;
@@ -86,8 +86,8 @@ GetDeltaRecordThreshold(                      //
  * @note `BW_TREE_MIN_NODE_SIZE` can be an expression of `page_size`.
  */
 constexpr auto
-GetMinNodeSize(                               //
-    [[maybe_unused]] const size_t page_size)  //
+GetMinNodeSize(                                        //
+    [[maybe_unused]] const size_t page_size) noexcept  //
     -> size_t
 {
   return BW_TREE_MIN_NODE_SIZE;
@@ -99,8 +99,8 @@ GetMinNodeSize(                               //
  * @note `BW_TREE_MAX_MERGED_SIZE` can be an expression of `page_size`.
  */
 constexpr auto
-GetMaxMergedSize(                             //
-    [[maybe_unused]] const size_t page_size)  //
+GetMaxMergedSize(                                      //
+    [[maybe_unused]] const size_t page_size) noexcept  //
     -> size_t
 {
   return BW_TREE_MAX_MERGED_SIZE;

@@ -66,7 +66,7 @@ class PageHeader
    */
   [[nodiscard]]
   constexpr auto
-  GetLevel() const  //
+  GetLevel() const noexcept  //
       -> size_t
   {
     return level_;
@@ -77,7 +77,7 @@ class PageHeader
    */
   [[nodiscard]]
   constexpr auto
-  GetDeltaType() const  //
+  GetDeltaType() const noexcept  //
       -> DeltaType
   {
     return static_cast<DeltaType>(delta_type_);
@@ -89,7 +89,7 @@ class PageHeader
    */
   [[nodiscard]]
   constexpr auto
-  GetUsage() const  //
+  GetUsage() const noexcept  //
       -> size_t
   {
     return usage_;
@@ -100,7 +100,7 @@ class PageHeader
    */
   [[nodiscard]]
   constexpr auto
-  GetRecordCount() const  //
+  GetRecordCount() const noexcept  //
       -> size_t
   {
     return rec_num_;
@@ -113,7 +113,7 @@ class PageHeader
    */
   [[nodiscard]]
   constexpr auto
-  GetLiveRecordCount() const  //
+  GetLiveRecordCount() const noexcept  //
       -> size_t
   {
     return live_num_;
@@ -130,7 +130,7 @@ class PageHeader
   template <class T = const PageHeader*>
   [[nodiscard]]
   constexpr auto
-  GetNext() const  //
+  GetNext() const noexcept  //
       -> T
   {
     return reinterpret_cast<T>(next_);
@@ -160,7 +160,7 @@ class PageHeader
   constexpr PageHeader(  //
       const size_t level,
       const DeltaType delta_type,
-      const size_t usage = 0)
+      const size_t usage = 0) noexcept
       : delta_type_{static_cast<uint64_t>(delta_type)}
       , level_{static_cast<uint64_t>(level)}
       , usage_{static_cast<uint64_t>(usage)}

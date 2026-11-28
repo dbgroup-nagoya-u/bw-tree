@@ -50,7 +50,7 @@ class Metadata
   constexpr Metadata(  //
       const size_t offset,
       const size_t key_len,
-      const size_t rec_len)
+      const size_t rec_len) noexcept
       : offset{static_cast<uint32_t>(offset)}
       , key_len{static_cast<uint32_t>(key_len)}
       , rec_len{static_cast<uint32_t>(rec_len)}
@@ -69,7 +69,7 @@ class Metadata
       const bool deleted,
       const size_t offset,
       const size_t key_len,
-      const size_t rec_len)
+      const size_t rec_len) noexcept
       : deleted{static_cast<uint32_t>(deleted)}
       , offset{static_cast<uint32_t>(offset)}
       , key_len{static_cast<uint32_t>(key_len)}
@@ -102,7 +102,7 @@ class Metadata
    */
   [[nodiscard]]
   constexpr auto
-  GetPayloadLength() const  //
+  GetPayloadLength() const noexcept  //
       -> size_t
   {
     return rec_len - key_len;

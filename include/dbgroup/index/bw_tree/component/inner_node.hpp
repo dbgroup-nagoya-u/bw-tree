@@ -64,7 +64,7 @@ class InnerNode : public NodeHeader<Key, Comp>
   constexpr InnerNode(  //
       const size_t page_size,
       const bool leftmost,
-      const size_t level)
+      const size_t level) noexcept
       : Base{page_size, level, leftmost}
   {
   }
@@ -81,7 +81,7 @@ class InnerNode : public NodeHeader<Key, Comp>
   InnerNode(  //
       const DeltaT* entry_d,
       const PageID left_pid,
-      const size_t page_size)
+      const size_t page_size) noexcept
       : Base{page_size, entry_d->GetLevel(), kLeftmost}
   {
     const auto& key = entry_d->GetKey();
@@ -111,7 +111,7 @@ class InnerNode : public NodeHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  IsAlmostEmpty() const  //
+  IsAlmostEmpty() const noexcept  //
       -> bool
   {
     return this->GetLiveRecordCount() <= 1;
@@ -123,8 +123,8 @@ class InnerNode : public NodeHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetChild(                    //
-      const size_t pos) const  //
+  GetChild(                             //
+      const size_t pos) const noexcept  //
       -> PageID
   {
     return this->template GetPayload<PageID>(meta_arr_[pos]);
@@ -135,7 +135,7 @@ class InnerNode : public NodeHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetLeftmostChild() const  //
+  GetLeftmostChild() const noexcept  //
       -> PageID
   {
     return GetChild(0);

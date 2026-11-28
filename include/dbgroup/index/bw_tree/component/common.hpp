@@ -201,7 +201,7 @@ template <class Key, KeyBufID kBufID>
 auto
 LoadKey(  //
     const void* addr,
-    [[maybe_unused]] const size_t key_len)  //
+    [[maybe_unused]] const size_t key_len) noexcept  //
     -> Key
 {
   if constexpr (IsVarLenData<Key>()) {
@@ -230,7 +230,7 @@ void
 StoreKey(  //
     void* addr,
     const Key& key,
-    const size_t key_len)
+    const size_t key_len) noexcept
 {
   if constexpr (IsVarLenData<Key>()) {
     std::memcpy(addr, key, key_len);

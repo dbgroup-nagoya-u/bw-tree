@@ -68,7 +68,7 @@ class LeafNode : public NodeHeader<Key, Comp>
   constexpr explicit LeafNode(  //
       const size_t page_size,
       const bool leftmost = true,
-      [[maybe_unused]] const size_t level = 0)
+      [[maybe_unused]] const size_t level = 0) noexcept
       : Base{page_size, 0, leftmost}
   {
     assert(level == 0);
@@ -98,7 +98,7 @@ class LeafNode : public NodeHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  IsAlmostEmpty() const  //
+  IsAlmostEmpty() const noexcept  //
       -> bool
   {
     return this->GetLiveRecordCount() == 0;
@@ -114,7 +114,7 @@ class LeafNode : public NodeHeader<Key, Comp>
   auto
   CopyPayload(  //
       const size_t pos,
-      void* out) const  //
+      void* out) const noexcept  //
       -> size_t
   {
     const auto meta = meta_arr_[pos];
@@ -140,7 +140,7 @@ class LeafNode : public NodeHeader<Key, Comp>
       void* key_buf,
       size_t& key_len,
       void* pay_buf,
-      size_t& pay_len) const  //
+      size_t& pay_len) const noexcept  //
       -> bool
   {
     const auto meta = meta_arr_[pos];

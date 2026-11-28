@@ -369,7 +369,7 @@ class DeltaChain
   static auto
   SearchRightmost(  //
       const DeltaRecord* delta,
-      uintptr_t& out_ptr)  //
+      uintptr_t& out_ptr) noexcept  //
       -> ReturnCode
   {
     const auto is_inner = delta->GetLevel() > 0;
@@ -479,8 +479,8 @@ class DeltaChain
    */
   [[nodiscard]]
   static auto
-  GetBaseNode(                   //
-      const DeltaRecord* delta)  //
+  GetBaseNode(                            //
+      const DeltaRecord* delta) noexcept  //
       -> const Node*
   {
     while (delta->GetDeltaType() != kNotDelta) {
@@ -499,8 +499,8 @@ class DeltaChain
    * @retval false Otherwise.
    */
   static auto
-  IsReserved(                    //
-      const DeltaRecord* delta)  //
+  IsReserved(                             //
+      const DeltaRecord* delta) noexcept  //
       -> bool
   {
     for (; true; delta = delta->GetNext()) {
@@ -606,8 +606,8 @@ class DeltaChain
    * @return The base node of a delta chain.
    */
   static constexpr auto
-  AsNode(                       //
-      const DeltaRecord* page)  //
+  AsNode(                                //
+      const DeltaRecord* page) noexcept  //
       -> const Node*
   {
     return static_cast<const Node*>(static_cast<const Header*>(page));

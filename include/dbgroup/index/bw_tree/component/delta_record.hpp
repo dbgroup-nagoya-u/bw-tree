@@ -105,7 +105,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Key& key,
       const size_t key_len,
       const void* payload,
-      const size_t pay_len)
+      const size_t pay_len) noexcept
       : Header{kLeafLevel, delta_type}
       , meta_{kHeaderLen, key_len, key_len + pay_len}
   {
@@ -122,7 +122,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   DeltaRecord(  //
       const Key& key,
-      const size_t key_len)
+      const size_t key_len) noexcept
       : Header{kLeafLevel, kDelete}
       , meta_{kHeaderLen, key_len, key_len}
   {
@@ -150,7 +150,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   DeltaRecord(  //
       const DeltaType d_type,
       const Node* r_node,
-      const PageID pid)
+      const PageID pid) noexcept
       : Header{r_node->GetLevel() + static_cast<size_t>(d_type != kMerge), d_type}
   {
     // copy a lowest key
@@ -180,7 +180,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   DeltaRecord(  //
       const DeltaType d_type,
       const size_t level,
-      const PageID l_pid)
+      const PageID l_pid) noexcept
       : Header{level, d_type}
       , meta_{kHeaderLen, 0, kPtrLen}
   {
@@ -196,7 +196,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   DeltaRecord(  //
       const DeltaType d_type,
-      const size_t level)
+      const size_t level) noexcept
       : Header{level, d_type}
   {
   }
@@ -226,7 +226,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   static constexpr auto
   GetDeltaSize(  //
       const size_t key_len,
-      const size_t pay_len)  //
+      const size_t pay_len) noexcept  //
       -> size_t
   {
     return kHeaderLen + key_len + pay_len;
@@ -239,8 +239,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   static constexpr auto
-  GetDeltaSize(          //
-      const Node* node)  //
+  GetDeltaSize(                   //
+      const Node* node) noexcept  //
       -> size_t
   {
     return kHeaderLen + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
@@ -251,7 +251,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   static constexpr auto
-  GetDeltaSize()  //
+  GetDeltaSize() noexcept  //
       -> size_t
   {
     return kHeaderLen + kPtrLen;
@@ -264,7 +264,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   template <class Payload>
   [[nodiscard]]
   static constexpr auto
-  GetMaxDeltaSize()  //
+  GetMaxDeltaSize() noexcept  //
       -> size_t
   {
     constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
@@ -288,7 +288,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   constexpr auto
   NeedConsolidation(  //
       const size_t threshold,
-      const size_t max_usage) const  //
+      const size_t max_usage) const noexcept  //
       -> bool
   {
     return delta_type_ != kNotDelta && (rec_num_ >= threshold || usage_ > max_usage);
@@ -301,8 +301,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  NeedWaitSMOs(                      //
-      const size_t max_usage) const  //
+  NeedWaitSMOs(                               //
+      const size_t max_usage) const noexcept  //
       -> bool
   {
     return delta_type_ != kNotDelta && (rec_num_ >= kMaxDeltaRecordNum || usage_ > max_usage);
@@ -313,7 +313,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetSize() const  //
+  GetSize() const noexcept  //
       -> size_t
   {
     return kHeaderLen + meta_.rec_len + high_meta_.key_len;
@@ -328,7 +328,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   template <class T = DeltaRecord*>
   [[nodiscard]]
   constexpr auto
-  GetNext() const  //
+  GetNext() const noexcept  //
       -> T
   {
     return reinterpret_cast<T>(next_);
@@ -339,9 +339,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *
    * @param type A modification type to be updated.
    */
-  void
+  constexpr void
   SetDeltaType(  //
-      const DeltaType type)
+      const DeltaType type) noexcept
   {
     delta_type_ = type;
   }
@@ -357,7 +357,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   SetNext(  //
       const Header* next,
       const int64_t diff,
-      const int64_t live_diff)
+      const int64_t live_diff) noexcept
   {
     rec_num_ = (next->GetDeltaType() == kNotDelta) ? 1 : next->GetRecordCount() + 1;
     live_num_ = static_cast<uint64_t>(static_cast<int64_t>(next->GetLiveRecordCount()) + live_diff);
@@ -374,7 +374,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetKeyLength() const  //
+  GetKeyLength() const noexcept  //
       -> size_t
   {
     return meta_.key_len;
@@ -387,7 +387,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   auto
-  GetKey() const  //
+  GetKey() const noexcept  //
       -> Key
   {
     return LoadKey<Key, kDeltaRecKey>(GetKeyAddr(meta_), meta_.key_len);
@@ -400,7 +400,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   template <class T = void*>
   [[nodiscard]]
   auto
-  GetPayload() const  //
+  GetPayload() const noexcept  //
       -> T
   {
     T payload;
@@ -423,7 +423,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       void* key_buf,
       size_t& key_len,
       void* pay_buf,
-      size_t& pay_len) const  //
+      size_t& pay_len) const noexcept  //
       -> bool
   {
     if (delta_type_ == kDelete) return false;
@@ -442,8 +442,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @return The length of the copied payload.
    */
   auto
-  CopyPayload(          //
-      void* out) const  //
+  CopyPayload(                   //
+      void* out) const noexcept  //
       -> size_t
   {
     const auto pay_len = meta_.GetPayloadLength();
@@ -456,7 +456,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetRecordMeta() const  //
+  GetRecordMeta() const noexcept  //
       -> Metadata
   {
     return meta_;
@@ -467,7 +467,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetRecordAddr() const  //
+  GetRecordAddr() const noexcept  //
       -> const void*
   {
     return GetKeyAddr(meta_);
@@ -480,7 +480,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  IsLowKey() const  //
+  IsLowKey() const noexcept  //
       -> bool
   {
     return meta_.low_key;
@@ -493,7 +493,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   constexpr void
   SetLowKey(  //
-      const bool low_key)
+      const bool low_key) noexcept
   {
     meta_.low_key = static_cast<uint32_t>(low_key);
   }
@@ -574,7 +574,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  IsRightmost() const  //
+  IsRightmost() const noexcept  //
       -> bool
   {
     return high_meta_.key_len == 0;
@@ -659,8 +659,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetKeyAddr(                     //
-      const Metadata meta) const  //
+  GetKeyAddr(                              //
+      const Metadata meta) const noexcept  //
       -> const void*
   {
     return ShiftAddr(this, meta.offset);
@@ -671,7 +671,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    */
   [[nodiscard]]
   constexpr auto
-  GetPayloadAddr() const  //
+  GetPayloadAddr() const noexcept  //
       -> const void*
   {
     return ShiftAddr(this, meta_.offset + meta_.key_len);
@@ -686,7 +686,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   void
   SetHighKey(  //
       const size_t offset,
-      const Node* node)
+      const Node* node) noexcept
   {
     const auto& high_key = node->GetHighKey();
     if (!high_key) return;

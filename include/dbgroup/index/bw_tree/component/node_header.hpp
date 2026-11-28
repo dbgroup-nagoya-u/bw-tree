@@ -104,7 +104,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  IsLeftmost() const  //
+  IsLeftmost() const noexcept  //
       -> bool
   {
     return leftmost_;
@@ -115,7 +115,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetNodeDiff() const  //
+  GetNodeDiff() const noexcept  //
       -> size_t
   {
     const auto meta = meta_arr_[0];
@@ -128,7 +128,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetLowKeyLen() const  //
+  GetLowKeyLen() const noexcept  //
       -> size_t
   {
     return leftmost_ ? 0 : meta_arr_[0].key_len;
@@ -142,7 +142,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetLowKey() const  //
+  GetLowKey() const noexcept  //
       -> Key
   {
     const auto meta = meta_arr_[0];
@@ -154,7 +154,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetHighKeyLen() const  //
+  GetHighKeyLen() const noexcept  //
       -> size_t
   {
     return hk_len_;
@@ -165,7 +165,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetHighKey() const  //
+  GetHighKey() const noexcept  //
       -> std::optional<Key>
   {
     if (hk_len_ == 0) return std::nullopt;
@@ -179,8 +179,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @return The length of the copied key (zero for rightmost nodes).
    */
   auto
-  CopyHighKeyTo(        //
-      void* out) const  //
+  CopyHighKeyTo(                 //
+      void* out) const noexcept  //
       -> size_t
   {
     std::memcpy(out, GetHighKeyAddr(), hk_len_);
@@ -195,8 +195,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @note This function does not check the existence of a lowest key.
    */
   auto
-  CopyLowKeyTo(         //
-      void* out) const  //
+  CopyLowKeyTo(                  //
+      void* out) const noexcept  //
       -> size_t
   {
     const auto meta = meta_arr_[0];
@@ -210,8 +210,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetKey(                      //
-      const size_t pos) const  //
+  GetKey(                               //
+      const size_t pos) const noexcept  //
       -> Key
   {
     return GetRecordKey(meta_arr_[pos]);
@@ -222,9 +222,9 @@ class NodeHeader : public PageHeader<Key, Comp>
    *
    * @param pid The page ID of the sibling node.
    */
-  void
+  constexpr void
   SetNext(  //
-      const PageID pid)
+      const PageID pid) noexcept
   {
     next_ = pid;
   }
@@ -330,7 +330,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   void
   CopyHighKeyFrom(  //
-      const NodeHeader* node)
+      const NodeHeader* node) noexcept
   {
     assert(offset_ == page_size_);
 
@@ -343,8 +343,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * records (i.e., a split-left node).
    *
    */
-  void
-  ReserveHighKey()
+  constexpr void
+  ReserveHighKey() noexcept
   {
     assert(offset_ == page_size_);
 
@@ -359,7 +359,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   void
   CopyHighKeyFromLowKeyOf(  //
-      const NodeHeader* r_node)
+      const NodeHeader* r_node) noexcept
   {
     const auto meta = r_node->meta_arr_[0];
     hk_len_ = meta.key_len;
@@ -380,7 +380,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   static void
   CopyLowestKeyFromBase(  //
       NodeHeader* node,
-      const NodeHeader* orig_node)
+      const NodeHeader* orig_node) noexcept
   {
     const auto meta = orig_node->meta_arr_[0];
     CopyLowestKey(node, orig_node->GetKeyAddr(meta), meta);
@@ -401,7 +401,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   static void
   CopyLowestKeyFromDelta(  //
       NodeHeader* node,
-      const DeltaT* rec)
+      const DeltaT* rec) noexcept
   {
     auto meta = rec->GetRecordMeta();
     if (rec->GetDeltaType() == kDelete) {
@@ -428,7 +428,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       NodeT*& node,
       const NodeHeader* orig_node,
       const size_t pos,
-      NodeT*& r_node)
+      NodeT*& r_node) noexcept
   {
     const auto meta = orig_node->meta_arr_[pos];
     if (meta.deleted) return;
@@ -451,7 +451,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   CopyRecordFrom(  //
       NodeT*& node,
       const DeltaT* rec,
-      NodeT*& r_node)
+      NodeT*& r_node) noexcept
   {
     if (rec->GetDeltaType() == kDelete) return;
 
@@ -515,7 +515,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   void
   LinkSiblingNode(  //
       const PageID r_pid,
-      const NodeHeader* r_node)
+      const NodeHeader* r_node) noexcept
   {
     next_ = r_pid;
     CopyHighKeyFromLowKeyOf(r_node);
@@ -535,7 +535,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   LinkVerticalBorderNodes(  //
       PageID l_pid,
       PageID r_pid,
-      const MappingTable& m_table)
+      const MappingTable& m_table) noexcept
   {
     while (true) {
       auto* l_node = m_table.template Load<NodeHeader>(l_pid);
@@ -562,7 +562,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   static void
   RemoveLeftmostKeys(  //
       const PageID pid,
-      const MappingTable& m_table)
+      const MappingTable& m_table) noexcept
   {
     for (auto* node = m_table.template Load<NodeHeader>(pid); node->level_ > 0;) {
       auto& meta = node->meta_arr_[0];
@@ -604,7 +604,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   constexpr NodeHeader(  //
       const size_t page_size,
       const size_t level,
-      const bool leftmost)
+      const bool leftmost) noexcept
       : Header{level, kNotDelta}
       , page_size_{static_cast<uint32_t>(page_size)}
       , offset_{static_cast<uint32_t>(page_size)}
@@ -623,8 +623,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetKeyAddr(                     //
-      const Metadata meta) const  //
+  GetKeyAddr(                              //
+      const Metadata meta) const noexcept  //
       -> const void*
   {
     return ShiftAddr(this, meta.offset);
@@ -636,8 +636,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetPayloadAddr(                 //
-      const Metadata meta) const  //
+  GetPayloadAddr(                          //
+      const Metadata meta) const noexcept  //
       -> const void*
   {
     return ShiftAddr(this, meta.offset + meta.key_len);
@@ -648,7 +648,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetHighKeyAddr()  //
+  GetHighKeyAddr() noexcept  //
       -> void*
   {
     return ShiftAddr(this, page_size_ - hk_len_);
@@ -659,7 +659,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   constexpr auto
-  GetHighKeyAddr() const  //
+  GetHighKeyAddr() const noexcept  //
       -> const void*
   {
     return ShiftAddr(this, page_size_ - hk_len_);
@@ -673,8 +673,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  GetRecordKey(                   //
-      const Metadata meta) const  //
+  GetRecordKey(                            //
+      const Metadata meta) const noexcept  //
       -> Key
   {
     return LoadKey<Key, kNodeRecKey>(GetKeyAddr(meta), meta.key_len);
@@ -688,8 +688,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   template <class T>
   [[nodiscard]]
   auto
-  GetPayload(                     //
-      const Metadata meta) const  //
+  GetPayload(                              //
+      const Metadata meta) const noexcept  //
       -> T
   {
     T payload;
@@ -706,7 +706,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   void
   SetHighKey(  //
       const void* key_addr,
-      const size_t key_len)
+      const size_t key_len) noexcept
   {
     hk_len_ = key_len;
     offset_ = page_size_ - key_len;
@@ -727,7 +727,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   AddRecord(  //
       const Key& key,
       const size_t key_len,
-      const T& payload)
+      const T& payload) noexcept
   {
     const auto rec_len = key_len + sizeof(T);
     offset_ -= rec_len;
@@ -779,7 +779,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   CopyLowestKey(  //
       NodeHeader* node,
       const void* src,
-      const Metadata meta)
+      const Metadata meta) noexcept
   {
     assert(node->rec_num_ == 0);
     NodeHeader* no_split = nullptr;
@@ -804,7 +804,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       NodeT*& node,
       const void* src,
       const Metadata meta,
-      NodeT*& r_node)
+      NodeT*& r_node) noexcept
   {
     const auto rec_len = meta.rec_len;
     NodeHeader* dest = node;

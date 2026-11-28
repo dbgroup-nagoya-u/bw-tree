@@ -225,8 +225,8 @@ class BwTree
    * remaining base nodes to its mapping table, whereas a Bw-tree with a shared
    * mapping table releases them and their page IDs by itself.
    *
-   * @note Releasing page IDs throws an exception only if page IDs are broken or
-   * memory is exhausted during cleanup, so terminating is acceptable.
+   * @note Deleting page IDs throws an exception only if memory is exhausted
+   * during cleanup, so terminating is acceptable.
    */
   ~BwTree()  // NOLINT(bugprone-exception-escape)
   {
@@ -1191,9 +1191,9 @@ class BwTree
      * @param base A base node and its scan range.
      * @return The position of the removed record.
      */
-    static auto
-    PopBasePos(           //
-        BaseRange& base)  //
+    static constexpr auto
+    PopBasePos(                    //
+        BaseRange& base) noexcept  //
         -> size_t
     {
       if constexpr (kForward) {
@@ -1212,8 +1212,8 @@ class BwTree
      * @retval false If the record is logically deleted.
      */
     auto
-    CopyBaseRecord(       //
-        BaseRange& base)  //
+    CopyBaseRecord(                //
+        BaseRange& base) noexcept  //
         -> bool
     {
       const auto pos = PopBasePos(base);
@@ -1401,7 +1401,7 @@ class BwTree
    */
   void
   FreeNode(  //
-      void* page) const
+      void* page) const noexcept
   {
     ::operator delete(page, GetAlignValOnVirtualPages(page_size_));
   }
@@ -1514,7 +1514,7 @@ class BwTree
       const PageID pid,
       Delta* delta,
       const int64_t diff,
-      const int64_t live_diff)
+      const int64_t live_diff) noexcept
   {
     while (true) {
       const auto* head = mapping_table_->template Load<Delta>(pid);
@@ -1534,8 +1534,8 @@ class BwTree
    */
   [[nodiscard]]
   auto
-  CollectStatisticalData(      //
-      const PageID pid) const  //
+  CollectStatisticalData(               //
+      const PageID pid) const noexcept  //
       -> std::tuple<size_t, size_t, PageID>
   {
     size_t actual_usage = 0;
@@ -1820,7 +1820,7 @@ class BwTree
    */
   [[nodiscard]]
   auto
-  SearchLeftmostLeaf() const  //
+  SearchLeftmostLeaf() const noexcept  //
       -> PageID
   {
     auto pid = root_.load(std::memory_order_relaxed);
@@ -2480,10 +2480,10 @@ class BwTree
    */
   template <class NodeT>
   [[nodiscard]]
-  auto
+  constexpr auto
   EstimateNodeNum(  //
       const size_t n,
-      const double fill_factor) const  //
+      const double fill_factor) const noexcept  //
       -> size_t
   {
     constexpr auto kRecLen = std::is_same_v<NodeT, LeafNode> ? kExpLeafRecLen : kExpInnerRecLen;
@@ -2707,8 +2707,8 @@ class BwTree
      * Since the owned nodes are not reachable from the root, they are released
      * immediately without garbage collection.
      *
-     * @note Releasing nodes throws an exception only if page IDs are broken or
-     * memory is exhausted during cleanup, so terminating is acceptable.
+     * @note Deleting page IDs throws an exception only if memory is exhausted
+     * during cleanup, so terminating is acceptable.
      */
     ~BulkNodes()  // NOLINT(bugprone-exception-escape)
     {
