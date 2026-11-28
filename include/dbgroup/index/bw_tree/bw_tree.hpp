@@ -70,14 +70,13 @@ namespace dbgroup::index::bw_tree
  * mapping table using it) can be shared among Bw-trees with any keys and
  * payloads.
  *
- * @tparam GC A class of garbage collectors (or their builders) with variadic
- * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam GC A class of garbage collectors with variadic target classes
+ * (e.g., `EpochBasedGC<Targets...>`).
  * @note This function does not add targets that `GC` already contains.
  */
 template <class GC>
 struct AddBwTreeTargets {
-  /// @brief A class of garbage collectors (or their builders) containing the
-  /// targets of Bw-trees.
+  /// @brief A class of garbage collectors containing the targets of Bw-trees.
   using type = ::dbgroup::memory::AddPageIDTarget_t<
       component::AddGCTarget_t<component::AddGCTarget_t<GC, component::DeltaPage<true>>,
                                component::DeltaPage<false>>>;
@@ -86,8 +85,8 @@ struct AddBwTreeTargets {
 /**
  * @brief An alias for adding the targets of Bw-trees to garbage collectors.
  *
- * @tparam GC A class of garbage collectors (or their builders) with variadic
- * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam GC A class of garbage collectors with variadic target classes
+ * (e.g., `EpochBasedGC<Targets...>`).
  */
 template <class GC>
 using AddBwTreeTargets_t = typename AddBwTreeTargets<GC>::type;
@@ -160,6 +159,15 @@ class BwTree
    */
   template <bool kForward = true>
   class Iterator;
+
+  /**
+   * @brief A class for constructing Bw-trees with given parameters.
+   *
+   * If a mapping table is given, the built Bw-tree shares it (and its garbage
+   * collector), and so the page size and the parameters of garbage collection
+   * are ignored.
+   */
+  class Builder;
 
   /*##########################################################################*
    * Public constructors and assignment operators
@@ -1332,6 +1340,184 @@ class BwTree
 
     /// @brief The length of the current payload.
     size_t pay_len_{};
+  };
+
+  class Builder
+  {
+   public:
+    /*########################################################################*
+     * Public constructors and assignment operators
+     *########################################################################*/
+
+    Builder() = default;
+
+    Builder(const Builder&) = default;
+    Builder(Builder&&) noexcept = default;
+
+    auto operator=(const Builder&) -> Builder& = default;
+    auto operator=(Builder&&) noexcept -> Builder& = default;
+
+    /*########################################################################*
+     * Public destructors
+     *########################################################################*/
+
+    ~Builder() = default;
+
+    /*########################################################################*
+     * Public utilities
+     *########################################################################*/
+
+    /**
+     * @brief Construct a Bw-tree with the set parameters.
+     *
+     * @return A constructed Bw-tree.
+     * @throws std::invalid_argument If the set parameters are invalid.
+     * @note If a mapping table is set, the Bw-tree uses its page size and
+     * garbage collector instead of the set ones.
+     */
+    [[nodiscard]]
+    auto
+    Build() const  //
+        -> std::unique_ptr<BwTree>
+    {
+      if (mapping_table_) {
+        return std::make_unique<BwTree>(  //
+            mapping_table_, delta_threshold_, min_node_size_, max_merged_size_);
+      }
+      return std::make_unique<BwTree>(               //
+          page_size_, gc_interval_, gc_thread_num_,  //
+          delta_threshold_, min_node_size_, max_merged_size_);
+    }
+
+    /*########################################################################*
+     * Public setters
+     *########################################################################*/
+
+    /**
+     * @param page_size The page size for each node.
+     * @return Oneself.
+     * @note This value is ignored if a mapping table is set.
+     */
+    auto
+    SetPageSize(                          //
+        const size_t page_size) noexcept  //
+        -> Builder&
+    {
+      page_size_ = page_size;
+      return *this;
+    }
+
+    /**
+     * @param gc_interval_ms The interval of garbage collection [ms].
+     * @return Oneself.
+     * @note This value is ignored if a mapping table is set.
+     */
+    auto
+    SetGCInterval(                             //
+        const size_t gc_interval_ms) noexcept  //
+        -> Builder&
+    {
+      gc_interval_ = gc_interval_ms;
+      return *this;
+    }
+
+    /**
+     * @param gc_thread_num The number of threads for garbage collection.
+     * @return Oneself.
+     * @note This value is ignored if a mapping table is set.
+     */
+    auto
+    SetGCThreadNum(                           //
+        const size_t gc_thread_num) noexcept  //
+        -> Builder&
+    {
+      gc_thread_num_ = gc_thread_num;
+      return *this;
+    }
+
+    /**
+     * @param delta_threshold The number of delta records for invoking
+     * consolidation.
+     * @return Oneself.
+     */
+    auto
+    SetDeltaRecordThreshold(                    //
+        const size_t delta_threshold) noexcept  //
+        -> Builder&
+    {
+      delta_threshold_ = delta_threshold;
+      return *this;
+    }
+
+    /**
+     * @param min_node_size The size threshold for invoking a merge-operation.
+     * @return Oneself.
+     */
+    auto
+    SetMinNodeSize(                           //
+        const size_t min_node_size) noexcept  //
+        -> Builder&
+    {
+      min_node_size_ = min_node_size;
+      return *this;
+    }
+
+    /**
+     * @param max_merged_size The maximum size of merged nodes.
+     * @return Oneself.
+     */
+    auto
+    SetMaxMergedSize(                           //
+        const size_t max_merged_size) noexcept  //
+        -> Builder&
+    {
+      max_merged_size_ = max_merged_size;
+      return *this;
+    }
+
+    /**
+     * @param mapping_table A mapping table shared with other indexes.
+     * @return Oneself.
+     * @note A set mapping table takes priority over the page size and the
+     * parameters of garbage collection.
+     */
+    auto
+    SetMappingTable(                                           //
+        std::shared_ptr<MappingTable> mapping_table) noexcept  //
+        -> Builder&
+    {
+      mapping_table_ = std::move(mapping_table);
+      return *this;
+    }
+
+   private:
+    /*########################################################################*
+     * Internal member variables
+     *########################################################################*/
+
+    /// @brief The page size for each node.
+    size_t page_size_{kDefaultPageSize};
+
+    /// @brief The interval of garbage collection [ms].
+    size_t gc_interval_{kDefaultGCTime};
+
+    /// @brief The number of threads for garbage collection.
+    size_t gc_thread_num_{kDefaultGCThreadNum};
+
+    /// @brief The number of delta records for invoking consolidation (the
+    /// default value is computed from the page size if not set).
+    std::optional<size_t> delta_threshold_{};
+
+    /// @brief The size threshold for invoking a merge-operation (the default
+    /// value is computed from the page size if not set).
+    std::optional<size_t> min_node_size_{};
+
+    /// @brief The maximum size of merged nodes (the default value is computed
+    /// from the page size if not set).
+    std::optional<size_t> max_merged_size_{};
+
+    /// @brief A mapping table shared with other indexes (if set).
+    std::shared_ptr<MappingTable> mapping_table_{};
   };
 
  private:

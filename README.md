@@ -97,6 +97,25 @@ Our Bw-tree optimizes its node layout with fixed-length data (i.e., non-string k
 - `::dbgroup::index::bw_tree::BwTreeVarLen`
 - `::dbgroup::index::bw_tree::BwTreeFixLen`
 
+### Construction
+
+Use `BwTree::Builder` to construct a Bw-tree with non-default parameters. Parameters that are not set use their default values (see the tuning parameters above).
+
+```cpp
+using BwTree_t = ::dbgroup::index::bw_tree::BwTree<uint64_t, uint64_t>;
+
+auto tree = BwTree_t::Builder{}
+                .SetPageSize(8192)
+                .SetGCInterval(10)
+                .SetGCThreadNum(1)
+                .SetDeltaRecordThreshold(10)
+                .SetMinNodeSize(1024)
+                .SetMaxMergedSize(4096)
+                .Build();  // std::unique_ptr<BwTree_t>
+```
+
+If you set a mapping table with `SetMappingTable`, the Bw-tree shares the table and its garbage collector with other indexes, and so the page size and the parameters of garbage collection are ignored. In this case, you are responsible for releasing the garbage collector and the mapping table in a correct order.
+
 ### Read/Write APIs
 
 We provide the same read/write APIs for the implemented indexes. See [here](https://github.com/dbgroup-nagoya-u/index-benchmark/wiki/Common-APIs-for-Index-Implementations) for common APIs and usage examples.
