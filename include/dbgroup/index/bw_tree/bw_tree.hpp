@@ -171,15 +171,29 @@ class BwTree
    * @param page_size The page size for each node.
    * @param gc_interval_ms GC interval [ms] (default: 10ms).
    * @param gc_thread_num The number of GC threads (default: 1).
-   * @throws std::invalid_argument If the page size is invalid.
+   * @param delta_threshold The number of delta records for invoking
+   * consolidation (default: twice the position of the set bit in
+   * `page_size / 256`).
+   * @param min_node_size The size threshold for invoking a merge-operation
+   * (default: `page_size / 8`).
+   * @param max_merged_size The maximum size of merged nodes (default:
+   * `page_size / 2`).
+   * @throws std::invalid_argument If the page size, the threshold of delta
+   * records, or the maximum size of merged nodes is invalid.
    * @note This Bw-tree exclusively owns its garbage collector and mapping
    * table.
    */
   explicit BwTree(  //
       const size_t page_size = kDefaultPageSize,
       const size_t gc_interval_ms = kDefaultGCTime,
-      const size_t gc_thread_num = kDefaultGCThreadNum)
+      const size_t gc_thread_num = kDefaultGCThreadNum,
+      const std::optional<size_t> delta_threshold = std::nullopt,
+      const std::optional<size_t> min_node_size = std::nullopt,
+      const std::optional<size_t> max_merged_size = std::nullopt)
       : page_size_{VerifyPageSize(page_size)}
+      , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
+      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
+      , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
       , mapping_table_{std::make_shared<MappingTable>(
             page_size_, std::make_shared<NodeGC>(gc_interval_ms, gc_thread_num))}
       , is_standalone_{true}
@@ -191,8 +205,16 @@ class BwTree
    * @brief Construct a new BwTree object with a shared mapping table.
    *
    * @param mapping_table A mapping table shared with other indexes.
-   * @throws std::invalid_argument If the mapping table is `nullptr` or its
-   * page size is invalid.
+   * @param delta_threshold The number of delta records for invoking
+   * consolidation (default: twice the position of the set bit in
+   * `page_size / 256`).
+   * @param min_node_size The size threshold for invoking a merge-operation
+   * (default: `page_size / 8`).
+   * @param max_merged_size The maximum size of merged nodes (default:
+   * `page_size / 2`).
+   * @throws std::invalid_argument If the mapping table is `nullptr`, or its
+   * page size, the threshold of delta records, or the maximum size of merged
+   * nodes is invalid.
    * @note This Bw-tree uses the page size of `mapping_table` for its nodes and
    * the garbage collector owned by `mapping_table`.
    * @note Users are responsible for releasing the garbage collector and
@@ -201,8 +223,14 @@ class BwTree
    * table).
    */
   explicit BwTree(  //
-      std::shared_ptr<MappingTable> mapping_table)
+      std::shared_ptr<MappingTable> mapping_table,
+      const std::optional<size_t> delta_threshold = std::nullopt,
+      const std::optional<size_t> min_node_size = std::nullopt,
+      const std::optional<size_t> max_merged_size = std::nullopt)
       : page_size_{VerifyPageSize(VerifyMappingTable(mapping_table.get()))}
+      , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
+      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
+      , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
       , mapping_table_{std::move(mapping_table)}
   {
     CreateEmptyRoot();
@@ -2600,14 +2628,75 @@ class BwTree
     if (page_size / 4 < kMaxKeyLen + kMaxPayLen) [[unlikely]] {
       throw std::invalid_argument{"The page size is too small for keys and payloads."};
     }
-    const auto threshold = GetDeltaRecordThreshold(page_size);
+    return static_cast<uint32_t>(page_size);
+  }
+
+  /**
+   * @brief Verify a given threshold of delta records.
+   *
+   * @param delta_threshold The number of delta records for invoking
+   * consolidation (`std::nullopt` for the default value).
+   * @param page_size The verified page size for each node.
+   * @return The verified threshold, or twice the position of the set bit in
+   * `page_size / 256` if not given.
+   * @throws std::invalid_argument If the threshold is not in [1,
+   * `kMaxDeltaRecordNum`].
+   */
+  [[nodiscard]]
+  static auto
+  VerifyDeltaThreshold(  //
+      const std::optional<size_t> delta_threshold,
+      const size_t page_size)  //
+      -> size_t
+  {
+    const size_t threshold =
+        delta_threshold.value_or(2 * (1 + std::countr_zero(page_size / kMinNodePageSize)));
     if (threshold == 0 || kMaxDeltaRecordNum < threshold) [[unlikely]] {
       throw std::invalid_argument{"The threshold of delta records is out of range."};
     }
-    if (page_size - kHeaderLen < GetMaxMergedSize(page_size)) [[unlikely]] {
+    return threshold;
+  }
+
+  /**
+   * @brief Verify a given size threshold for invoking a merge-operation.
+   *
+   * @param min_node_size The size threshold for invoking a merge-operation
+   * (`std::nullopt` for the default value).
+   * @param page_size The verified page size for each node.
+   * @return The given threshold, or `page_size / 8` if not given.
+   */
+  [[nodiscard]]
+  static auto
+  VerifyMinNodeSize(  //
+      const std::optional<size_t> min_node_size,
+      const size_t page_size)  //
+      -> size_t
+  {
+    return min_node_size.value_or(page_size / kDefaultMinNodeSizeDivisor);
+  }
+
+  /**
+   * @brief Verify a given maximum size of merged nodes.
+   *
+   * @param max_merged_size The maximum size of merged nodes (`std::nullopt`
+   * for the default value).
+   * @param page_size The verified page size for each node.
+   * @return The verified maximum size, or `page_size / 2` if not given.
+   * @throws std::invalid_argument If the maximum size exceeds the capacity of
+   * a node.
+   */
+  [[nodiscard]]
+  static auto
+  VerifyMaxMergedSize(  //
+      const std::optional<size_t> max_merged_size,
+      const size_t page_size)  //
+      -> size_t
+  {
+    const auto max_size = max_merged_size.value_or(page_size / kDefaultMaxMergedSizeDivisor);
+    if (page_size - kHeaderLen < max_size) [[unlikely]] {
       throw std::invalid_argument{"The maximum size of merged nodes is too large."};
     }
-    return static_cast<uint32_t>(page_size);
+    return max_size;
   }
 
   /**
@@ -2799,13 +2888,13 @@ class BwTree
   const uint32_t page_size_{};
 
   /// @brief The number of delta records for invoking consolidation.
-  const size_t delta_threshold_{GetDeltaRecordThreshold(page_size_)};
+  const size_t delta_threshold_{};
 
   /// @brief The size threshold for invoking a merge-operation.
-  const size_t min_node_size_{GetMinNodeSize(page_size_)};
+  const size_t min_node_size_{};
 
   /// @brief The maximum byte usage of merged nodes (without a header).
-  const size_t max_merged_size_{GetMaxMergedSize(page_size_)};
+  const size_t max_merged_size_{};
 
   /// @brief The maximum byte usage of nodes (without a header) for invoking a
   /// split-operation.

@@ -18,7 +18,6 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
 
 // C++ standard libraries
-#include <bit>
 #include <chrono>
 #include <cstddef>
 
@@ -43,6 +42,18 @@ constexpr double kDefaultLeafFillFactor = 0.9;
 /// @brief The default fill factor of inner nodes for bulkloading.
 constexpr double kDefaultInnerFillFactor = 0.9;
 
+/// @brief The minimum page size of nodes.
+/// @note The default threshold of delta records is two for this page size,
+/// and it increases by two whenever the page size doubles.
+constexpr size_t kMinNodePageSize = 512;
+
+/// @brief The divisor of page sizes for the size threshold for invoking a
+/// merge-operation.
+constexpr size_t kDefaultMinNodeSizeDivisor = 8;
+
+/// @brief The divisor of page sizes for the maximum merged node size.
+constexpr size_t kDefaultMaxMergedSizeDivisor = 2;
+
 /*############################################################################*
  * Tuning parameters for Bw-tree
  *############################################################################*/
@@ -65,46 +76,6 @@ constexpr size_t kRetryNum = BW_TREE_RETRY_THRESHOLD;
 
 /// @brief A sleep time for preventing busy loops [us].
 constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
-
-/**
- * @param page_size The page size of nodes.
- * @return The number of delta records for invoking consolidation.
- * @note `BW_TREE_DELTA_RECORD_NUM_THRESHOLD` can be an expression of
- * `page_size`.
- */
-constexpr auto
-GetDeltaRecordThreshold(                               //
-    [[maybe_unused]] const size_t page_size) noexcept  //
-    -> size_t
-{
-  return BW_TREE_DELTA_RECORD_NUM_THRESHOLD;
-}
-
-/**
- * @param page_size The page size of nodes.
- * @return The size threshold for invoking a merge-operation.
- * @note `BW_TREE_MIN_NODE_SIZE` can be an expression of `page_size`.
- */
-constexpr auto
-GetMinNodeSize(                                        //
-    [[maybe_unused]] const size_t page_size) noexcept  //
-    -> size_t
-{
-  return BW_TREE_MIN_NODE_SIZE;
-}
-
-/**
- * @param page_size The page size of nodes.
- * @return The maximum size of a merged node.
- * @note `BW_TREE_MAX_MERGED_SIZE` can be an expression of `page_size`.
- */
-constexpr auto
-GetMaxMergedSize(                                      //
-    [[maybe_unused]] const size_t page_size) noexcept  //
-    -> size_t
-{
-  return BW_TREE_MAX_MERGED_SIZE;
-}
 
 }  // namespace dbgroup::index::bw_tree
 

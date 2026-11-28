@@ -28,27 +28,9 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   )
 
   set(
-    BW_TREE_DELTA_RECORD_NUM_THRESHOLD
-    "(2UL * std::countr_zero(page_size >> 8UL))" CACHE STRING
-    "Invoking consolidation if the number of delta records exceeds this threshold (an expression of page_size)."
-  )
-
-  set(
     BW_TREE_MAX_DELTA_RECORD_NUM
     "64" CACHE STRING
     "Waiting for other threads if the number of delta records exceeds this threshold."
-  )
-
-  set(
-    BW_TREE_MIN_NODE_SIZE
-    "(page_size / 16)" CACHE STRING
-    "Invoking a merge-operation if the size of a node becomes lower than this threshold (an expression of page_size)."
-  )
-
-  set(
-    BW_TREE_MAX_MERGED_SIZE
-    "(page_size / 2)" CACHE STRING
-    "Merging a node with its right sibling only if their total size does not exceed this threshold (an expression of page_size)."
   )
 
   set(
@@ -109,10 +91,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   )
   target_compile_definitions(${PROJECT_NAME} INTERFACE
     BW_TREE_DEFAULT_PAGE_SIZE=${BW_TREE_DEFAULT_PAGE_SIZE}
-    BW_TREE_DELTA_RECORD_NUM_THRESHOLD=${BW_TREE_DELTA_RECORD_NUM_THRESHOLD}
     BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
-    BW_TREE_MIN_NODE_SIZE=${BW_TREE_MIN_NODE_SIZE}
-    BW_TREE_MAX_MERGED_SIZE=${BW_TREE_MAX_MERGED_SIZE}
     BW_TREE_MAX_VARLEN_KEY_SIZE=${BW_TREE_MAX_VARLEN_KEY_SIZE}
     BW_TREE_MAX_VARLEN_PAYLOAD_SIZE=${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}
     BW_TREE_RETRY_THRESHOLD=${BW_TREE_RETRY_THRESHOLD}

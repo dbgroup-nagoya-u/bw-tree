@@ -29,14 +29,17 @@ sudo apt update && sudo apt install -y build-essential cmake
 #### Tuning Parameters
 
 - `BW_TREE_PAGE_SIZE`: Page size in bytes (default `1024`).
-- `BW_TREE_DELTA_RECORD_NUM_THRESHOLD`: Invoking consolidation if the number of delta records exceeds this threshold (default `(2UL * std::countr_zero(page_size >> 8UL))`, i.e., twice the position of the set bit in `page_size / 256`).
 - `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads if the number of delta records exceeds this threshold (default `64`).
-- `BW_TREE_MIN_NODE_SIZE`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default `${BW_TREE_PAGE_SIZE} / 16`).
-- `BW_TREE_MAX_MERGED_SIZE`: Merging a node with its right sibling only if their total size does not exceed this threshold (default `${BW_TREE_PAGE_SIZE} / 2`).
 - `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
 - `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
 - `BW_TREE_RETRY_THRESHOLD`: The maximum number of retries for preventing busy loops (default `10`).
 - `BW_TREE_SLEEP_TIME`: A sleep time for preventing busy loops [us] (default `10`).
+
+The following parameters are given to the constructors of `BwTree` instead of build options.
+
+- `delta_threshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: twice the position of the set bit in `page_size / 256`).
+- `min_node_size`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8`).
+- `max_merged_size`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`).
 
 #### Build Options for Unit Testing
 
