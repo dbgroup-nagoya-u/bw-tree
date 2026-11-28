@@ -1309,6 +1309,13 @@ class BwTree
   using BulkResult = std::tuple<size_t, std::vector<NodeEntry>, BulkNodes>;
 
   /**
+   * @brief A struct for freeing a retained delta-record page when a thread
+   * exits.
+   *
+   */
+  struct DeltaPageCleaner;
+
+  /**
    * @brief An internal enum for distinguishing a partial SMO status.
    *
    */
@@ -1423,7 +1430,7 @@ class BwTree
     if constexpr (DeltaPage::kReusePages) {
       // reuse delta records only for fixed-length keys/payloads
       assert(size <= kDeltaRecSize);
-      if (tls_delta_page_) return tls_delta_page_.release();
+      if (tls_delta_page_) return std::exchange(tls_delta_page_, nullptr);
       auto* page = gc_->template GetPageIfPossible<DeltaPage>();
       if (page) return page;
       return ::dbgroup::memory::Allocate<DeltaPage>(kDeltaRecSize);
@@ -1440,13 +1447,19 @@ class BwTree
    * next delta record in this thread.
    *
    * @param page A memory region to be freed.
+   * @note The retained region is freed when this thread exits. Its cleaner is
+   * registered here, so `AllocDelta` accesses the retained region without any
+   * initialization guard.
    */
   void
   FreeDelta(  //
-      void* page)
+      void* page) noexcept
   {
     if constexpr (DeltaPage::kReusePages) {
-      tls_delta_page_.reset(page);
+      [[maybe_unused]] thread_local const DeltaPageCleaner cleaner{};
+
+      ::dbgroup::memory::Release<DeltaPage>(tls_delta_page_);
+      tls_delta_page_ = page;
     } else {
       ::dbgroup::memory::Release<DeltaPage>(page);
     }
@@ -2730,6 +2743,30 @@ class BwTree
     std::vector<PageID> pids{};
   };
 
+  struct DeltaPageCleaner {
+    /*########################################################################*
+     * Public constructors and assignment operators
+     *########################################################################*/
+
+    constexpr DeltaPageCleaner() = default;
+
+    DeltaPageCleaner(const DeltaPageCleaner&) = delete;
+    DeltaPageCleaner(DeltaPageCleaner&&) = delete;
+
+    auto operator=(const DeltaPageCleaner&) -> DeltaPageCleaner& = delete;
+    auto operator=(DeltaPageCleaner&&) -> DeltaPageCleaner& = delete;
+
+    /*########################################################################*
+     * Public destructors
+     *########################################################################*/
+
+    /**
+     * @brief Free the delta-record page retained by this thread.
+     *
+     */
+    ~DeltaPageCleaner() { ::dbgroup::memory::Release<DeltaPage>(tls_delta_page_); }
+  };
+
   /*##########################################################################*
    * Static assertions
    *##########################################################################*/
@@ -2780,8 +2817,9 @@ class BwTree
 
   /// @brief A thread-local delta-record page to reuse (only for fixed-length
   /// keys/payloads).
-  inline static thread_local std::unique_ptr<void, std::function<void(void*)>>  //
-      tls_delta_page_{nullptr, ::dbgroup::memory::Release<DeltaPage>};          // NOLINT
+  /// @note This is a raw pointer for accessing it without any initialization
+  /// guard, and it is freed by a cleaner in `FreeDelta` when a thread exits.
+  inline static thread_local void* tls_delta_page_{};  // NOLINT
 };
 
 }  // namespace dbgroup::index::bw_tree
