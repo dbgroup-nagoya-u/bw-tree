@@ -477,9 +477,8 @@ class BwTree
         diff = static_cast<int64_t>(pay_len) - cur->len;
       } else {
         PayloadBuf merged;
-        const auto len = merger(std::bit_cast<const WOPtr<Payload>*>(&(cur->data[0])), cur->len,
-                                static_cast<const WOPtr<Payload>*>(src), pay_len,
-                                std::bit_cast<WOPtr<Payload>*>(&(merged.data[0])));
+        const auto len = merger(AsPayload(*cur), cur->len, static_cast<const WOPtr<Payload>*>(src),
+                                pay_len, AsPayload(merged));
         assert(len <= kMaxPayLen);
         if (merged_d) {
           FreeDelta(merged_d);
@@ -613,9 +612,8 @@ class BwTree
 
       if (merger) {
         PayloadBuf merged;
-        len = merger(std::bit_cast<const WOPtr<Payload>*>(&(cur->data[0])), cur->len,
-                     static_cast<const WOPtr<Payload>*>(src), pay_len,
-                     std::bit_cast<WOPtr<Payload>*>(&(merged.data[0])));
+        len = merger(AsPayload(*cur), cur->len, static_cast<const WOPtr<Payload>*>(src), pay_len,
+                     AsPayload(merged));
         assert(len <= kMaxPayLen);
         if (modify_d) {
           FreeDelta(modify_d);
@@ -1398,6 +1396,32 @@ class BwTree
   /*##########################################################################*
    * Internal utilities
    *##########################################################################*/
+
+  /**
+   * @param buf A buffer storing a payload.
+   * @return The address of the payload in a given buffer.
+   */
+  [[nodiscard]]
+  static auto
+  AsPayload(                           //
+      const PayloadBuf& buf) noexcept  //
+      -> const WOPtr<Payload>*
+  {
+    return std::bit_cast<const WOPtr<Payload>*>(&(buf.data[0]));
+  }
+
+  /**
+   * @param buf A buffer for storing a payload.
+   * @return The address of the payload region in a given buffer.
+   */
+  [[nodiscard]]
+  static auto
+  AsPayload(                     //
+      PayloadBuf& buf) noexcept  //
+      -> WOPtr<Payload>*
+  {
+    return std::bit_cast<WOPtr<Payload>*>(&(buf.data[0]));
+  }
 
   /**
    * @brief Create an empty root node and register it as the root.
