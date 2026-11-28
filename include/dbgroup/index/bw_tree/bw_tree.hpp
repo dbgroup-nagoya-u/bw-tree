@@ -925,9 +925,9 @@ class BwTree
      * @return A pair of a key and a payload indicated by the iterator.
      */
     [[nodiscard]]
-    constexpr auto
+    auto
     operator*() const noexcept  //
-        -> std::pair<Key, Payload>
+        -> std::pair<ReadOnly<Key>, ReadOnly<Payload>>
     {
       return {GetKey(), GetPayload()};
     }
@@ -986,14 +986,14 @@ class BwTree
         if constexpr (kForward) {
           const auto* high_node = static_cast<const LeafNode*>(nodes_.front());
           key_len_ = high_node->CopyHighKeyTo(&key_[0]);
-          head = index_->SiblingScan(high_node->template GetNext<PageID>(), GetKey());
+          head = index_->SiblingScan(high_node->template GetNext<PageID>(), GetSearchKey());
         } else {
           const auto* low_node = static_cast<const LeafNode*>(nodes_.back());
           key_len_ = low_node->CopyLowKeyTo(&key_[0]);
-          head = index_->SiblingScanReverse(GetKey(), stack_);
+          head = index_->SiblingScanReverse(GetSearchKey(), stack_);
           closed = kOpen;
         }
-        Initialize(head, std::make_tuple(GetKey(), key_len_, closed));
+        Initialize(head, std::make_tuple(GetSearchKey(), key_len_, closed));
       }
     }
 
@@ -1003,39 +1003,37 @@ class BwTree
 
     /**
      * @return A key indicated by the iterator.
-     * @note For variable-length keys, this function returns the pointer to an
-     * internal buffer, which is invalidated by forwarding or destructing this
-     * iterator.
+     * @note For variable-length keys, this function returns the read-only
+     * pointer to an internal buffer, which is invalidated by forwarding or
+     * destructing this iterator.
      */
     [[nodiscard]]
-    constexpr auto
+    auto
     GetKey() const noexcept  //
-        -> Key
+        -> ReadOnly<Key>
     {
-      auto* addr = std::bit_cast<void*>(&key_[0]);
       if constexpr (IsVarLenData<Key>()) {
-        return std::bit_cast<Key>(addr);
+        return reinterpret_cast<ReadOnly<Key>>(&key_[0]);
       } else {
-        return *std::bit_cast<Key*>(addr);
+        return *reinterpret_cast<const Key*>(&key_[0]);
       }
     }
 
     /**
      * @return A payload indicated by the iterator.
-     * @note For variable-length payloads, this function returns the pointer to
-     * an internal buffer, which is invalidated by forwarding or destructing
-     * this iterator.
+     * @note For variable-length payloads, this function returns the read-only
+     * pointer to an internal buffer, which is invalidated by forwarding or
+     * destructing this iterator.
      */
     [[nodiscard]]
-    constexpr auto
+    auto
     GetPayload() const noexcept  //
-        -> Payload
+        -> ReadOnly<Payload>
     {
-      auto* addr = std::bit_cast<void*>(&payload_[0]);
       if constexpr (IsVarLenData<Payload>()) {
-        return std::bit_cast<Payload>(addr);
+        return reinterpret_cast<ReadOnly<Payload>>(&payload_[0]);
       } else {
-        return *std::bit_cast<Payload*>(addr);
+        return *reinterpret_cast<const Payload*>(&payload_[0]);
       }
     }
 
@@ -1079,6 +1077,24 @@ class BwTree
     /*########################################################################*
      * Internal utilities
      *########################################################################*/
+
+    /**
+     * @return The current key for searching the next logical node.
+     * @note Search functions in this tree receive keys as `Key`, so this
+     * function returns the internal buffer without `const` for variable-length
+     * keys.
+     */
+    [[nodiscard]]
+    auto
+    GetSearchKey() noexcept  //
+        -> Key
+    {
+      if constexpr (IsVarLenData<Key>()) {
+        return reinterpret_cast<Key>(&key_[0]);
+      } else {
+        return *reinterpret_cast<const Key*>(&key_[0]);
+      }
+    }
 
     /**
      * @param lhs A key to be compared.
