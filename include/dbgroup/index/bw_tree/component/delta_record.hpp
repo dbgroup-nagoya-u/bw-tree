@@ -20,10 +20,10 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <utility>
 
 // our libraries
@@ -404,7 +404,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> T
   {
     T payload;
-    std::memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
+    std::memcpy(static_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
     return payload;
   }
 
@@ -598,7 +598,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     // refer to a variable-length key in place to avoid copying it
     Record cur{Key{}, this};
     if constexpr (IsVarLenData<Key>()) {
-      cur.key = std::bit_cast<Key>(GetKeyAddr(meta_));
+      using KeyWOPtr = std::remove_pointer_t<Key>;
+      cur.key = const_cast<Key>(static_cast<const KeyWOPtr*>(GetKeyAddr(meta_)));  // only read
     } else {
       cur.key = GetKey();
     }

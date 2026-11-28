@@ -17,7 +17,6 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <memory>
 #include <random>
@@ -128,7 +127,7 @@ class DeltaRecordFixture : public testing::Test
   {
     const auto key_len = ::dbgroup::index::test::GetLength(key);
     auto* raw_p = new (AllocPage())
-        Delta{type, key, key_len, std::bit_cast<const void*>(&payload), sizeof(Payload)};
+        Delta{type, key, key_len, static_cast<const void*>(&payload), sizeof(Payload)};
     return DeltaPtr{raw_p};
   }
 

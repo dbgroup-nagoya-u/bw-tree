@@ -18,7 +18,6 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_NODE_HEADER_HPP_
 
 // C++ standard libraries
-#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -693,7 +692,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       -> T
   {
     T payload;
-    std::memcpy(std::bit_cast<void*>(&payload), GetPayloadAddr(meta), sizeof(T));
+    std::memcpy(static_cast<void*>(&payload), GetPayloadAddr(meta), sizeof(T));
     return payload;
   }
 
@@ -734,8 +733,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     if (key_len > 0) {
       StoreKey(ShiftAddr(this, offset_), key, key_len);
     }
-    std::memcpy(ShiftAddr(this, offset_ + key_len), std::bit_cast<const void*>(&payload),
-                sizeof(T));
+    std::memcpy(ShiftAddr(this, offset_ + key_len), static_cast<const void*>(&payload), sizeof(T));
     meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
     ++live_num_;
     usage_ += kMetaLen + rec_len;

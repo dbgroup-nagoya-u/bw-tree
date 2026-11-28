@@ -18,7 +18,6 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
 
 // C++ standard libraries
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -212,7 +211,7 @@ LoadKey(  //
     return static_cast<Key>(buf);
   } else {
     Key key;
-    std::memcpy(std::bit_cast<void*>(&key), addr, sizeof(Key));
+    std::memcpy(static_cast<void*>(&key), addr, sizeof(Key));
     return key;
   }
 }
@@ -235,7 +234,7 @@ StoreKey(  //
   if constexpr (IsVarLenData<Key>()) {
     std::memcpy(addr, key, key_len);
   } else {
-    std::memcpy(addr, std::bit_cast<const void*>(&key), key_len);
+    std::memcpy(addr, static_cast<const void*>(&key), key_len);
   }
 }
 

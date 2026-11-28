@@ -1407,7 +1407,7 @@ class BwTree
       const PayloadBuf& buf) noexcept  //
       -> const WOPtr<Payload>*
   {
-    return std::bit_cast<const WOPtr<Payload>*>(&(buf.data[0]));
+    return reinterpret_cast<const WOPtr<Payload>*>(&(buf.data[0]));
   }
 
   /**
@@ -1420,7 +1420,7 @@ class BwTree
       PayloadBuf& buf) noexcept  //
       -> WOPtr<Payload>*
   {
-    return std::bit_cast<WOPtr<Payload>*>(&(buf.data[0]));
+    return reinterpret_cast<WOPtr<Payload>*>(&(buf.data[0]));
   }
 
   /**
