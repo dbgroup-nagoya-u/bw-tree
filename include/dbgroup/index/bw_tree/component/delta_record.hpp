@@ -516,7 +516,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   MarkMergeCommitted() const noexcept  //
       -> bool
   {
-    const auto old = GetMergeState().fetch_or(kMergeCommitted, std::memory_order_acq_rel);
+    const auto old = GetMergeState().fetch_or(kMergeCommitted, kAcqRel);
     return (old & kMergeCommitted) == 0 && (old & kEntryConsolidated) != 0;
   }
 
@@ -533,7 +533,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   MarkEntryConsolidated() const noexcept  //
       -> bool
   {
-    const auto old = GetMergeState().fetch_or(kEntryConsolidated, std::memory_order_acq_rel);
+    const auto old = GetMergeState().fetch_or(kEntryConsolidated, kAcqRel);
     return (old & kEntryConsolidated) == 0 && (old & kMergeCommitted) != 0;
   }
 
@@ -559,7 +559,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetHelpCount() const noexcept  //
       -> uint64_t
   {
-    return help_count_.load(std::memory_order_acquire);
+    return help_count_.load(kAcquire);
   }
 
   /**
@@ -577,8 +577,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       uint64_t& count) const noexcept  //
       -> bool
   {
-    return help_count_.compare_exchange_strong(count, count + 1, std::memory_order_acq_rel,
-                                               std::memory_order_acquire);
+    return help_count_.compare_exchange_strong(count, count + 1, kAcqRel, kAcquire);
   }
 
   /**
@@ -898,7 +897,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   LoadMergeState() const noexcept  //
       -> uint64_t
   {
-    return GetMergeState().load(std::memory_order_acquire);
+    return GetMergeState().load(kAcquire);
   }
 
   /**

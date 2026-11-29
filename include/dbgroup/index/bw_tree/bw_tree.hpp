@@ -277,7 +277,7 @@ class BwTree
    */
   ~BwTree()  // NOLINT(bugprone-exception-escape)
   {
-    std::vector<PageID> pids{root_.load(std::memory_order_relaxed)};
+    std::vector<PageID> pids{root_.load(kRelaxed)};
     while (!pids.empty()) {
       const auto pid = pids.back();
       pids.pop_back();
@@ -1693,7 +1693,7 @@ class BwTree
     auto* root_node = new (AllocNode()) LeafNode{page_size_};
     const auto root_id = mapping_table_->ReservePageID();
     mapping_table_->Store(root_id, root_node);
-    root_.store(root_id, std::memory_order_relaxed);
+    root_.store(root_id, kRelaxed);
   }
 
   /**
@@ -1979,7 +1979,7 @@ class BwTree
     stack.reserve(kExpectedTreeHeight);
     while (true) {
       if (stack.empty()) {
-        const auto root_pid = root_.load(std::memory_order_relaxed);
+        const auto root_pid = root_.load(kRelaxed);
         if (mapping_table_->template Load<Header>(root_pid)->GetLevel() < level) return false;
         stack.emplace_back(root_pid);
       }
@@ -2490,7 +2490,7 @@ class BwTree
   SearchLeftmostLeaf() const noexcept  //
       -> PageID
   {
-    auto pid = root_.load(std::memory_order_relaxed);
+    auto pid = root_.load(kRelaxed);
     while (true) {
       const auto* head = mapping_table_->template Load<Delta>(pid);
       if (head->GetLevel() == 0) return pid;
@@ -2510,7 +2510,7 @@ class BwTree
       -> const Delta*
   {
     stack.reserve(kExpectedTreeHeight);
-    stack.emplace_back(root_.load(std::memory_order_relaxed));
+    stack.emplace_back(root_.load(kRelaxed));
     SiblingMoves moves{};
     const auto* head = mapping_table_->template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
@@ -2520,7 +2520,7 @@ class BwTree
         head = MoveToSiblingForRead(out_ptr, nullptr, kClosed, stack, moves);
         if (!head) {
           if (stack.empty()) {
-            stack.emplace_back(root_.load(std::memory_order_relaxed));
+            stack.emplace_back(root_.load(kRelaxed));
           }
           head = mapping_table_->template Load<Delta>(stack.back());
         }
