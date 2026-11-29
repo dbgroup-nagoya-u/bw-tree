@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -134,18 +135,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /**
-   * @brief Construct a new delta record for insert-entry/delete-entry/merging a
-   * node.
+   * @brief Construct a new delta record for insert-entry/merging a node.
    *
-   * @param d_type An insert-entry, delete-entry, or merge delta.
-   * @param r_node A split/removed/merged right node.
-   * @param pid The page ID of a split right node, the page ID of the left node
-   * that merges a removed node, or the address of a merged node for merge
-   * deltas.
+   * @param d_type An insert-entry or merge delta.
+   * @param r_node A split/merged right node.
+   * @param pid The page ID of a split right node or the address of a merged
+   * node for merge deltas.
    * @note The page of this record must have `GetDeltaSize(r_node)` bytes.
-   * @note An index-delete delta keeps the page ID of the left (merging) node so
-   * that searches for the removed range are directly redirected to the left
-   * node.
    */
   DeltaRecord(  //
       const DeltaType d_type,
@@ -153,19 +149,33 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const PageID pid) noexcept
       : Header{r_node->GetLevel() + static_cast<size_t>(d_type != kMerge), d_type}
   {
-    // copy a lowest key
-    const auto low_len = r_node->GetLowKeyLen();
-    meta_ = Metadata{kHeaderLen, low_len, low_len + kPtrLen};
-    if (low_len > 0) {
-      StoreKey(ShiftAddr(this, kHeaderLen), r_node->GetLowKey(), low_len);
-    }
+    SetIndexEntry(kHeaderLen, r_node, pid);
+  }
 
-    // set a sibling node
-    const auto offset = kHeaderLen + low_len;
-    std::memcpy(ShiftAddr(this, offset), &pid, kPtrLen);
-
-    // copy a highest key
-    SetHighKey(offset + kPtrLen, r_node);
+  /**
+   * @brief Construct a new delta record for deleting the index-entry of a
+   * removed node.
+   *
+   * @param removed_node A consolidated node to be removed.
+   * @param merged_pid The page ID of the left node that merges the removed
+   * node.
+   * @param removed_pid The page ID of the removed node.
+   * @note The page of this record must have `GetIndexDeleteSize(removed_node)`
+   * bytes.
+   * @note This delta keeps the page ID of the left (merging) node so that
+   * searches for the removed range are directly redirected to the left node.
+   * @note This delta also keeps the page ID of the removed node so that the
+   * thread consolidating the parent can release the node after the parent
+   * stops routing any key to it.
+   */
+  DeltaRecord(  //
+      const Node* removed_node,
+      const PageID merged_pid,
+      const PageID removed_pid) noexcept
+      : Header{removed_node->GetLevel() + 1, kDelete}
+  {
+    std::memcpy(ShiftAddr(this, kHeaderLen), &removed_pid, kPtrLen);
+    SetIndexEntry(kHeaderLen + kPtrLen, removed_node, merged_pid);
   }
 
   /**
@@ -247,6 +257,19 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
+   * @param node A removed node.
+   * @return The size of an index-delete delta record for a node.
+   */
+  [[nodiscard]]
+  static constexpr auto
+  GetIndexDeleteSize(             //
+      const Node* node) noexcept  //
+      -> size_t
+  {
+    return GetDeltaSize(node) + kPtrLen;
+  }
+
+  /**
    * @return The size of a remove-node/reserve-merge/abort-merge delta record.
    */
   [[nodiscard]]
@@ -270,7 +293,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
     constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
     constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
-    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + kPtrLen;
+    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + 2 * kPtrLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
   }
 
@@ -316,7 +339,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetSize() const noexcept  //
       -> size_t
   {
-    return kHeaderLen + meta_.rec_len + high_meta_.key_len;
+    const auto removed_len = IsIndexDelete() ? kPtrLen : 0;
+    return kHeaderLen + removed_len + meta_.rec_len + high_meta_.key_len;
   }
 
   /**
@@ -406,6 +430,33 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     T payload;
     std::memcpy(static_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
     return payload;
+  }
+
+  /**
+   * @return The page ID of the removed node of this index-delete delta.
+   */
+  [[nodiscard]]
+  auto
+  GetRemovedPID() const noexcept  //
+      -> PageID
+  {
+    assert(IsIndexDelete());
+
+    PageID pid{};
+    std::memcpy(&pid, ShiftAddr(this, kHeaderLen), kPtrLen);
+    return pid;
+  }
+
+  /**
+   * @retval true If this record is an index-delete delta.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsIndexDelete() const noexcept  //
+      -> bool
+  {
+    return delta_type_ == kDelete && Header::GetLevel() > kLeafLevel;
   }
 
   /**
@@ -676,6 +727,34 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> const void*
   {
     return ShiftAddr(this, meta_.offset + meta_.key_len);
+  }
+
+  /**
+   * @brief Store the key range and page ID of an index-entry.
+   *
+   * @param offset An offset to the lowest key.
+   * @param r_node A node that has the key range.
+   * @param pid A page ID (or a node address) to be stored.
+   */
+  void
+  SetIndexEntry(  //
+      const size_t offset,
+      const Node* r_node,
+      const PageID pid) noexcept
+  {
+    // copy a lowest key
+    const auto low_len = r_node->GetLowKeyLen();
+    meta_ = Metadata{offset, low_len, low_len + kPtrLen};
+    if (low_len > 0) {
+      StoreKey(ShiftAddr(this, offset), r_node->GetLowKey(), low_len);
+    }
+
+    // set a sibling node
+    const auto pid_offset = offset + low_len;
+    std::memcpy(ShiftAddr(this, pid_offset), &pid, kPtrLen);
+
+    // copy a highest key
+    SetHighKey(pid_offset + kPtrLen, r_node);
   }
 
   /**

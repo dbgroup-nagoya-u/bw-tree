@@ -214,80 +214,54 @@ class DeltaChain
    * @tparam InnerNode A class of inner nodes.
    * @param delta The head record in a valid delta-chain of a parent node.
    * @param del_key The lowest key of the removed node.
-   * @param removed_node A consolidated node to be removed.
    * @param removed_pid The page ID of the removed node.
    * @retval true If the parent has a live and deletable index-entry for the
-   * removed node and does not route the highest key of the removed node to it.
+   * removed node.
    * @retval false Otherwise.
-   * @note The index-delete delta of the removed node only covers its current
-   * key range. If the parent still routes the keys beyond the range to the
-   * removed node (e.g., the index-entry of its split-right node has not been
-   * inserted yet, or an index-entry delta keeps a stale key range), removing
-   * the node lets the parent route them to the released page ID.
+   * @note The parent may still route keys beyond the current key range of the
+   * removed node to it (e.g., the index-entry of its split-right node has not
+   * been inserted yet, or an index-entry delta keeps a stale key range). Such
+   * searches are redirected to the left node by the remove-node delta, and
+   * the removed node is released only after the parent is consolidated.
    */
   template <class InnerNode>
   static auto
   CanDeleteIndexEntry(  //
       const DeltaRecord* delta,
       const Key& del_key,
-      const Node* removed_node,
       const PageID removed_pid)  //
       -> bool
   {
-    const auto& high_key = removed_node->GetHighKey();
-    const auto* high = high_key ? &(*high_key) : nullptr;  // null if checked
-    auto del_found = false;
     const auto has_entry = [&](const InnerNode* node) -> bool {
       const auto [rc, pos] = node->SearchRecord(del_key);
       return rc == kRecordFound                  //
              && (pos > 0 || node->IsLeftmost())  //
              && node->GetChild(pos) == removed_pid;
     };
-    const auto routes_high_key = [&](const InnerNode* node) -> bool {
-      return node->GetChild(node->SearchChild(*high, kClosed)) == removed_pid;
-    };
 
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
         case kInsert:
         case kDelete: {
-          const auto child = delta->template GetPayload<PageID>();
-          if (!del_found && delta->HasSameKey(del_key)) {
-            if (delta->GetDeltaType() == kDelete || child != removed_pid) return false;
-            del_found = true;
-          }
-          if (high && delta->Include(*high, kClosed)) {
-            if (child == removed_pid) return false;
-            high = nullptr;
+          if (delta->HasSameKey(del_key)) {
+            return delta->GetDeltaType() == kInsert
+                   && delta->template GetPayload<PageID>() == removed_pid;
           }
           break;
         }
         case kMerge: {
-          const auto* node = delta->template GetPayload<const InnerNode*>();
-          if (!del_found && delta->Include(del_key, kClosed)) {
-            if (!has_entry(node)) return false;
-            del_found = true;
-          }
-          if (high && delta->IsInSibling(*high, kClosed)) {
-            high = nullptr;
-          } else if (high && delta->Include(*high, kClosed)) {
-            if (routes_high_key(node)) return false;
-            high = nullptr;
+          if (delta->Include(del_key, kClosed)) {
+            return has_entry(delta->template GetPayload<const InnerNode*>());
           }
           break;
         }
         case kNotDelta: {
-          const auto* node = static_cast<const InnerNode*>(AsNode(delta));
-          if (high && !node->IsInSibling(*high, kClosed) && routes_high_key(node)) {
-            return false;
-          }
-          return del_found || has_entry(node);
+          return has_entry(static_cast<const InnerNode*>(AsNode(delta)));
         }
         default: {
           break;  // the other deltas do not have any index-entry
         }
       }
-      if (del_found && !high) return true;
     }
   }
 

@@ -271,7 +271,8 @@ class BwTree
       const auto pid = pids.back();
       pids.pop_back();
 
-      // removed nodes are released by GC, and so they are not reachable here
+      // removed nodes are released with index-delete deltas, and so they are
+      // not reachable here
       auto* page = mapping_table_->template Load<Header>(pid);
       assert(page->GetDeltaType() != DeltaType::kRemoveNode);
 
@@ -285,6 +286,8 @@ class BwTree
         const auto* rec = static_cast<const Delta*>(page);
         if (rec->GetDeltaType() == DeltaType::kMerge) {
           FreeNode(rec->template GetPayload<void*>());
+        } else if (rec->IsIndexDelete()) {
+          ReleaseRemovedNode(rec->GetRemovedPID());
         }
         page = rec->template GetNext<Header*>();
         ::dbgroup::memory::Release<DeltaPage>(rec);
@@ -1740,6 +1743,8 @@ class BwTree
       gc_->template AddGarbage<DeltaPage>(rec);
       if (rec->GetDeltaType() == DeltaType::kMerge) {  // delete the merged sibling node
         gc_->AddGarbage(rec->template GetPayload<const Header*>(), page_size_);
+      } else if (rec->IsIndexDelete()) {  // the parent no longer routes keys to it
+        FreeRemovedNode(rec->GetRemovedPID());
       }
 
       garbage = rec->GetNext();
@@ -1765,6 +1770,27 @@ class BwTree
     assert(remove_d->GetDeltaType() == DeltaType::kRemoveNode);
     gc_->template AddGarbage<DeltaPage>(remove_d);
     mapping_table_->DeletePageID(pid);
+  }
+
+  /**
+   * @brief Release a removed node and its page ID immediately.
+   *
+   * @param pid The page ID of a removed node.
+   * @note This function is used in the destructor, and so it does not use
+   * garbage collection. The consolidated node under the remove-node delta is
+   * released by the merge delta in its left sibling.
+   */
+  void
+  ReleaseRemovedNode(  //
+      const PageID pid)
+  {
+    auto* remove_d = mapping_table_->template Load<Delta>(pid);
+    assert(remove_d->GetDeltaType() == DeltaType::kRemoveNode);
+    ::dbgroup::memory::Release<DeltaPage>(remove_d);
+    mapping_table_->Store(pid, nullptr);
+    if (!is_standalone_) {
+      mapping_table_->DeletePageID(pid);
+    }
   }
 
   /**
@@ -2520,9 +2546,6 @@ class BwTree
     if (merge_d->NeedConsolidation(delta_threshold_, max_usage_)) {
       TrySMOs<NodeT>(merge_d, l_stack);
     }
-
-    // the parent redirects searches to the left node, so release the right sibling
-    FreeRemovedNode(r_pid);
   }
 
   /**
@@ -2563,10 +2586,9 @@ class BwTree
    * @param del_key The lowest key of the removed node.
    * @param stack A stack of traversed nodes.
    * @retval true If the index-entry is deleted.
-   * @retval false If the parent does not have the index-entry, it is the
+   * @retval false If the parent does not have the index-entry or it is the
    * lowest key of the parent (i.e., the removed node is leftmost in its
-   * parent), or the parent does not have the index-entry of the split-right
-   * node of the removed node yet.
+   * parent).
    */
   auto
   TryDeleteIndexEntry(  //
@@ -2577,14 +2599,13 @@ class BwTree
       std::vector<PageID>& stack)  //
       -> bool
   {
-    auto* delete_d = new (AllocDelta(Delta::GetDeltaSize(removed_node)))
-        Delta{DeltaType::kDelete, removed_node, merged_pid};
+    auto* delete_d = new (AllocDelta(Delta::GetIndexDeleteSize(removed_node)))
+        Delta{removed_node, merged_pid, removed_pid};
     const auto rec_len = static_cast<int64_t>(delete_d->GetKeyLength() + kPtrLen + kMetaLen);
     const auto level = removed_node->GetLevel() + 1;
     while (SearchNode(stack, del_key, kClosed, level)) {
       const auto* head = GetHead(del_key, kClosed, stack);
-      if (!DeltaChain::template CanDeleteIndexEntry<InnerNode>(  //
-              head, del_key, removed_node, removed_pid)) {
+      if (!DeltaChain::template CanDeleteIndexEntry<InnerNode>(head, del_key, removed_pid)) {
         break;
       }
 
