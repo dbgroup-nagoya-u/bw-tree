@@ -980,7 +980,7 @@ class BwTree
         if (delta_begin_ < delta_end_) {
           const auto& [d_key, delta] = records_[kForward ? delta_begin_ : delta_end_ - 1];
           if (base) {
-            const auto& key = base->node->GetKey(kForward ? base->begin : base->end - 1);
+            const auto key = base->node->GetKey(kForward ? base->begin : base->end - 1);
             if (Precede(key, d_key)) {  // the next record is in the base node
               if (CopyBaseRecord(*base)) return;
               continue;
@@ -1166,7 +1166,7 @@ class BwTree
       // check whether this logical node includes the end of scanning
       if constexpr (kForward) {
         const auto* high_node = static_cast<const LeafNode*>(nodes_.front());
-        const auto& high_key = high_node->GetHighKey();
+        const auto high_key = high_node->GetHighKey();
         is_end_ = !high_key;
         if (high_key && end_key_) {
           const auto& [e_key, e_len, e_closed] = *end_key_;
@@ -2584,7 +2584,7 @@ class BwTree
       const auto* node = static_cast<const NodeT*>(nodes[k]);
       const auto node_rec_num = node->GetRecordCount();
       for (; i < node_rec_num; ++i) {
-        const auto& node_key = node->GetKey(i);
+        const auto node_key = node->GetKey(i);
         for (; j < new_rec_num && kLess(arr[j].key, node_key); ++j) {
           NodeT::CopyRecordFrom(node_t, arr[j].ptr, r_node_t);
         }
@@ -2668,7 +2668,7 @@ class BwTree
 
     // copy the separator key because helping other threads while searching the
     // parent may overwrite thread-local buffers for variable-length keys
-    const auto& key = component::DeepCopy<Key>(node->GetLowKey(), key_len);
+    const auto key = component::DeepCopy<Key>(node->GetLowKey(), key_len);
     SiblingMoves moves{};
     while (true) {
       if (!SearchNode(stack, key, kClosed, moves, level)) [[unlikely]] {  // split the root
@@ -2980,7 +2980,7 @@ class BwTree
 
     // copy the deleted key because helping other threads while searching the
     // parent may overwrite thread-local buffers for variable-length keys
-    const auto& del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), key_len);
+    const auto del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), key_len);
     auto deleted = false;
     SiblingMoves moves{};
     while (SearchNode(stack, del_key, kClosed, moves, level)) {
@@ -3100,7 +3100,7 @@ class BwTree
 
     std::vector<BulkResult> trees{};
     trees.reserve(thread_num);
-    for (auto&& future : futures) {
+    for (auto& future : futures) {
       trees.emplace_back(future.get());
     }
     return MergePartialTrees(std::move(trees), inner_fill);
@@ -3126,14 +3126,14 @@ class BwTree
   {
     BulkNodes owner{this};
     size_t level = 0;
-    for (auto&& [p_level, p_nodes, p_owner] : trees) {
+    for (auto& [p_level, p_nodes, p_owner] : trees) {
       owner.pids.insert(owner.pids.end(), p_owner.pids.begin(), p_owner.pids.end());
       p_owner.pids.clear();  // the page IDs remain in `p_owner` if insertion fails
       level = std::max(level, p_level);
     }
 
     size_t node_num = 0;
-    for (auto&& [p_level, p_nodes, p_owner] : trees) {
+    for (auto& [p_level, p_nodes, p_owner] : trees) {
       while (p_level < level) {
         p_nodes = ConstructSingleLevel<InnerNode, NodeEntry>(  //
             p_nodes.cbegin(), p_nodes.size(), p_level++, inner_fill, owner);
@@ -3143,7 +3143,7 @@ class BwTree
 
     std::vector<NodeEntry> nodes{};
     nodes.reserve(node_num);
-    for (auto&& [p_level, p_nodes, p_owner] : trees) {
+    for (const auto& [p_level, p_nodes, p_owner] : trees) {
       if (!nodes.empty()) {
         NodeHeader::LinkVerticalBorderNodes(  //
             std::get<1>(nodes.back()), std::get<1>(p_nodes.front()), *mapping_table_);
@@ -3212,7 +3212,7 @@ class BwTree
     nodes.reserve(node_num);
     owner.pids.reserve(owner.pids.size() + node_num);
 
-    const auto& iter_end = std::next(iter, n);
+    const auto iter_end = std::next(iter, n);
     NodeT* prev_node = nullptr;
     for (bool leftmost = true; iter < iter_end; leftmost = false) {
       const auto pid = mapping_table_->ReservePageID();
@@ -3227,7 +3227,7 @@ class BwTree
       } else {
         node->template Bulkload<Entry>(iter, iter_end, fill_factor);
       }
-      const auto& [key, key_len] = ParseKey(*first);
+      const auto [key, key_len] = ParseKey(*first);
       nodes.emplace_back(key, pid, key_len);
       if (prev_node) {
         prev_node->LinkSiblingNode(pid, node);

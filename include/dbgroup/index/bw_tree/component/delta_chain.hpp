@@ -430,7 +430,7 @@ class DeltaChain
         pids.emplace_back(node->GetChild(i++));  // the leftmost child does not have a key
       }
       for (; i < node->GetRecordCount(); ++i) {
-        const auto& key = node->GetKey(i);
+        const auto key = node->GetKey(i);
         auto updated = false;
         for (size_t j = 0; j < rec_num && !updated; ++j) {
           updated = !kLess(key, records[j].key) && !kLess(records[j].key, key);

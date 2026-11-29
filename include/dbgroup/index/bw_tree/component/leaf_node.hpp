@@ -183,7 +183,7 @@ class LeafNode : public NodeHeader<Key, Comp>
 
     const auto begin = iter;
     Base::template Bulkload<Entry>(iter, iter_end, fill_factor, [&](const BulkIter<Entry>& it) {
-      const auto& [key, payload, key_len, pay_len] = ParseEntry(*it);
+      const auto [key, payload, key_len, pay_len] = ParseEntry(*it);
       VerifyKeyLength<Key>(key_len);
       VerifyPayloadLength<Payload>(pay_len);
       if ((has_prev || it != begin) && !kLess(ParseKey(*std::prev(it)).first, key)) [[unlikely]] {

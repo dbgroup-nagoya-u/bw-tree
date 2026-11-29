@@ -180,8 +180,8 @@ class DeltaRecordFixture : public testing::Test
   {
     const auto& key = keys_[0];
     const auto& payload = payloads_[0];
-    const auto& delta = CreateLeafInsertModifyDelta(type, key, payload);
-    const auto& act_pay = delta->template GetPayload<Payload>();
+    const auto delta = CreateLeafInsertModifyDelta(type, key, payload);
+    const auto act_pay = delta->template GetPayload<Payload>();
 
     EXPECT_EQ(type, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
@@ -194,7 +194,7 @@ class DeltaRecordFixture : public testing::Test
   VerifyLeafDeleteConstructor()
   {
     const auto& key = keys_[0];
-    const auto& delta = CreateLeafDeleteDelta(key);
+    const auto delta = CreateLeafDeleteDelta(key);
 
     EXPECT_EQ(kDelete, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
@@ -208,10 +208,10 @@ class DeltaRecordFixture : public testing::Test
   {
     const auto& key = keys_[0];
     const auto& payload = payloads_[0];
-    const auto& dummy_d = CreateLeafInsertModifyDelta(kInsert, key, payload);
+    const auto dummy_d = CreateLeafInsertModifyDelta(kInsert, key, payload);
 
     const PageID dummy_pid = kNullPtr;
-    const auto& delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
+    const auto delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
 
     EXPECT_EQ(type, delta->GetDeltaType());
     EXPECT_EQ(nullptr, delta->GetNext());
@@ -247,12 +247,12 @@ class DeltaRecordFixture : public testing::Test
 
     size_t count = 0;
     for (const auto& id : ids) {
-      auto&& delta = CreateLeafInsertModifyDelta(kDelete, keys_[id], payloads_[id]);
+      auto delta = CreateLeafInsertModifyDelta(kDelete, keys_[id], payloads_[id]);
       delta->AddByInsertionSortTo(records, count);
       entities.emplace_back(std::move(delta));
     }
     for (const auto& id : ids) {
-      auto&& delta = CreateLeafInsertModifyDelta(kInsert, keys_[id], payloads_[id]);
+      auto delta = CreateLeafInsertModifyDelta(kInsert, keys_[id], payloads_[id]);
       delta->AddByInsertionSortTo(records, count);
       entities.emplace_back(std::move(delta));
     }

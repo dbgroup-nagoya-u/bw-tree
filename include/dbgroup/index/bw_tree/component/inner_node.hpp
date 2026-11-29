@@ -84,7 +84,7 @@ class InnerNode : public NodeHeader<Key, Comp>
       const size_t page_size) noexcept
       : Base{page_size, entry_d->GetLevel(), kLeftmost}
   {
-    const auto& key = entry_d->GetKey();
+    const auto key = entry_d->GetKey();
     this->AddRecord(key, 0, left_pid);  // the leftmost child does not have a key
     this->AddRecord(key, entry_d->GetKeyLength(), entry_d->template GetPayload<PageID>());
   }
@@ -167,7 +167,7 @@ class InnerNode : public NodeHeader<Key, Comp>
     auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto& index_key = GetRecordKey(meta_arr_[pos]);
+      const auto index_key = GetRecordKey(meta_arr_[pos]);
 
       if (kLess(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;

@@ -665,7 +665,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Key& key) const  //
       -> bool
   {
-    const auto& rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    const auto rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
     return !kLess(key, rec_key) && !kLess(rec_key, key);
   }
 
@@ -686,13 +686,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const bool closed) const  //
       -> bool
   {
-    const auto& low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    const auto low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
     if (kLess(key, low_key) || (!closed && !kLess(low_key, key))) return false;
 
     const auto key_len = high_meta_.key_len;
     if (key_len == 0) return true;
 
-    const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
     return closed ? kLess(key, high_key) : !kLess(high_key, key);
   }
 
@@ -716,7 +716,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     const auto key_len = high_meta_.key_len;
     if (key_len == 0) return false;
 
-    const auto& high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
     return closed ? !kLess(key, high_key) : kLess(high_key, key);
   }
 
@@ -907,7 +907,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const size_t offset,
       const Node* node) noexcept
   {
-    const auto& high_key = node->GetHighKey();
+    const auto high_key = node->GetHighKey();
     if (!high_key) return;
 
     const auto key_len = node->GetHighKeyLen();

@@ -246,7 +246,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     if (leftmost_) return false;
 
     const auto meta = meta_arr_[0];
-    const auto& low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
+    const auto low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
     return !kLess(key, low_key) && !kLess(low_key, key);
   }
 
@@ -269,7 +269,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     if (hk_len_ == 0) return false;
 
-    const auto& high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
+    const auto high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
     return closed ? !kLess(key, high_key) : kLess(high_key, key);
   }
 
@@ -300,7 +300,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto& index_key = GetRecordKey(meta_arr_[pos]);
+      const auto index_key = GetRecordKey(meta_arr_[pos]);
 
       if (kLess(key, index_key)) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
@@ -491,7 +491,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       if constexpr (!std::is_null_pointer_v<Verifier>) {
         verify(iter);
       }
-      const auto& [key, payload, key_len, pay_len] = ParseEntry(*iter);
+      const auto [key, payload, key_len, pay_len] = ParseEntry(*iter);
       const auto rec_len = key_len + pay_len;
       if (rec_num_ >= kMinBulkRecNum && usage_ + kMetaLen + rec_len > max_usage) break;
 
