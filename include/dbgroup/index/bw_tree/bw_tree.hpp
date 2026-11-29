@@ -2171,6 +2171,8 @@ class BwTree
    * @brief Wait for a merging thread and abort its merging after a deadline.
    *
    * @param pid The page ID of a node reserved for merging.
+   * @note Only one of the waiting threads aborts the merging in each waiting
+   * time, and the others wait again.
    */
   void
   WaitForMerging(  //
@@ -2179,11 +2181,18 @@ class BwTree
     const auto* reserve_d = DeltaChain::GetReservation(mapping_table_->template Load<Delta>(pid));
     if (!reserve_d) return;
 
-    const auto deadline = Clock::now() + helping_wait_time_;
-    ::dbgroup::lock::SpinWithYield([&]() -> bool {
+    const auto is_resolved = [&]() -> bool {
       const auto* head = mapping_table_->template Load<Delta>(pid);
-      return DeltaChain::GetReservation(head) != reserve_d || Clock::now() >= deadline;
-    });
+      return DeltaChain::GetReservation(head) != reserve_d;
+    };
+    while (true) {
+      auto count = reserve_d->GetHelpCount();
+      const auto deadline = Clock::now() + helping_wait_time_;
+      ::dbgroup::lock::SpinWithYield(
+          [&]() -> bool { return is_resolved() || Clock::now() >= deadline; });
+      if (is_resolved()) return;
+      if (reserve_d->TryAcquireHelp(count)) break;  // otherwise, another thread is helping
+    }
     TryAbortMerge(pid, reserve_d);  // the merging thread may be stalled
   }
 
@@ -2419,6 +2428,8 @@ class BwTree
    *
    * @param stack A stack of traversed nodes.
    * @return A head of a delta chain.
+   * @note Only one of the waiting threads helps the SMOs in each waiting time,
+   * and the others wait again.
    */
   auto
   LoadValidHead(                         //
@@ -2435,16 +2446,23 @@ class BwTree
       return head;
     }
 
-    const auto deadline = Clock::now() + helping_wait_time_;
     while (true) {
+      // a reserve-merge delta identifies a stalled merging that freezes the node
+      const auto* frozen = head;
+      const auto* reserve_d = DeltaChain::GetReservation(frozen);
+      const auto* target = reserve_d ? reserve_d : frozen;
+      auto count = target->GetHelpCount();
+      const auto deadline = Clock::now() + helping_wait_time_;
       ::dbgroup::lock::SpinWithYield(
-          [&]() -> bool { return is_valid() || Clock::now() >= deadline; });
+          [&]() -> bool { return is_valid() || head != frozen || Clock::now() >= deadline; });
       if (!head->NeedWaitSMOs(max_usage_)) return head;
+      if (head != frozen) continue;                  // wait for the new frozen chain
+      if (!target->TryAcquireHelp(count)) continue;  // another thread is helping
 
       // the deadline has passed, so help the SMOs of other threads
-      if (const auto* reserve_d = DeltaChain::GetReservation(head)) {
+      if (reserve_d) {
         TryAbortMerge(pid, reserve_d);  // the merging thread may be stalled
-        continue;                       // then consolidate the aborted node
+        if (is_valid()) return head;    // then consolidate the aborted node
       }
       auto help_stack = stack;
       if (head->GetLevel() == 0) {

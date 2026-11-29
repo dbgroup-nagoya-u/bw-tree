@@ -85,7 +85,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   /// @brief Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(Metadata);
+  static constexpr size_t kHeaderLen =
+      sizeof(Header) + 2 * sizeof(Metadata) + sizeof(std::atomic_uint64_t);
 
   /*##########################################################################*
    * Public constructors for inserting/deleting records in leaf nodes
@@ -111,6 +112,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       : Header{kLeafLevel, delta_type}
       , meta_{kHeaderLen, key_len, key_len + pay_len}
   {
+    static_assert(sizeof(DeltaRecord) == kHeaderLen);
     StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
     std::memcpy(ShiftAddr(this, kHeaderLen + key_len), payload, pay_len);
   }
@@ -549,6 +551,37 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
+   * @return The number of threads that have acquired the right to help the SMO
+   * related to this record.
+   */
+  [[nodiscard]]
+  auto
+  GetHelpCount() const noexcept  //
+      -> uint64_t
+  {
+    return help_count_.load(std::memory_order_acquire);
+  }
+
+  /**
+   * @brief Try acquiring the right to help the SMO related to this record.
+   *
+   * @param[in,out] count The number of helping threads read before waiting
+   * (updated with the current value on failure).
+   * @retval true If this thread acquires the right.
+   * @retval false If another thread has acquired it after reading the count.
+   * @note A frozen head of a delta chain or a reserve-merge delta is used to
+   * identify the SMO that other threads wait for.
+   */
+  auto
+  TryAcquireHelp(                      //
+      uint64_t& count) const noexcept  //
+      -> bool
+  {
+    return help_count_.compare_exchange_strong(count, count + 1, std::memory_order_acq_rel,
+                                               std::memory_order_acquire);
+  }
+
+  /**
    * @retval true If this record is an index-delete delta.
    * @retval false Otherwise.
    */
@@ -932,6 +965,10 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// @brief Metadata of a highest key (only for index-entry/index-delete/merge
   /// deltas).
   Metadata high_meta_{};
+
+  /// @brief The number of threads that have acquired the right to help the SMO
+  /// related to this record.
+  mutable std::atomic_uint64_t help_count_{};
 };
 
 }  // namespace dbgroup::index::bw_tree::component
