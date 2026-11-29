@@ -344,7 +344,7 @@ class BwTree
 
     std::vector<PageID> stack{};
     SiblingMoves moves{};
-    SearchNode(stack, key, kClosed, moves);
+    SearchNode<kForRead>(stack, key, kClosed, moves);
     return ReadPayload(key, stack, moves, out);
   }
 
@@ -374,11 +374,10 @@ class BwTree
       const auto& key = std::get<0>(*begin_key);
       std::vector<PageID> stack{};
       SiblingMoves moves{};
-      SearchNode(stack, key, kClosed, moves);
-      head = GetHead(key, kClosed, stack, moves);
+      SearchNode<kForRead>(stack, key, kClosed, moves);
+      head = GetHeadForRead(key, kClosed, stack, moves);
     } else {
-      const std::vector<PageID> stack{SearchLeftmostLeaf()};
-      head = LoadValidHead(stack);
+      head = mapping_table_->template Load<Delta>(SearchLeftmostLeaf());
     }
 
     constexpr bool kForward = true;
@@ -411,8 +410,8 @@ class BwTree
     if (end_key) {
       const auto& [key, key_len, closed] = *end_key;
       SiblingMoves moves{};
-      SearchNode(stack, key, closed, moves);
-      head = GetHead(key, closed, stack, moves);
+      SearchNode<kForRead>(stack, key, closed, moves);
+      head = GetHeadForRead(key, closed, stack, moves);
     } else {
       head = SearchRightmostLeaf(stack);
     }
@@ -1617,6 +1616,9 @@ class BwTree
   /// @brief A flag for allowing merging in SMOs.
   static constexpr bool kAllowMerge = true;
 
+  /// @brief A flag for read-only searches.
+  static constexpr bool kForRead = true;
+
   /// @brief The maximum number of horizontal moves before traversing the tree
   /// from the root again.
   static constexpr size_t kMaxSiblingMoves = 4;
@@ -1953,6 +1955,8 @@ class BwTree
    * root. Otherwise, this function resumes searching from the top node in the
    * stack.
    *
+   * @tparam kReadOnly A flag for read-only searches, which neither wait for
+   * nor help other threads.
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in] key A search key.
    * @param[in] closed A flag for indicating closed/open-interval.
@@ -1962,6 +1966,7 @@ class BwTree
    * @retval false If this tree does not have the target level (the stack is
    * empty).
    */
+  template <bool kReadOnly = false>
   auto
   SearchNode(  //
       std::vector<PageID>& stack,
@@ -1985,7 +1990,7 @@ class BwTree
         stack.clear();
         continue;
       }
-      SearchChild(key, closed, stack, moves);
+      SearchChild<kReadOnly>(key, closed, stack, moves);
     }
   }
 
@@ -1995,8 +2000,11 @@ class BwTree
    * If the top node has been removed by other SMOs, this function resumes
    * searching from its left sibling node. If the top node is merging its right
    * sibling and the key is in the right sibling, this function waits for
-   * merging by retrying (and aborts the merging after a deadline).
+   * merging by retrying (and aborts the merging after a deadline). Read-only
+   * searches read the right sibling instead of waiting.
    *
+   * @tparam kReadOnly A flag for read-only searches, which neither wait for
+   * nor help other threads.
    * @param key A search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
@@ -2006,6 +2014,7 @@ class BwTree
    * @note If this search moves horizontally too many times, this function
    * clears the stack to traverse the tree from the root again.
    */
+  template <bool kReadOnly>
   void
   SearchChild(  //
       const Key& key,
@@ -2013,11 +2022,20 @@ class BwTree
       std::vector<PageID>& stack,
       SiblingMoves& moves)
   {
+    const auto* head = mapping_table_->template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      const auto* head = mapping_table_->template Load<Delta>(stack.back());
       const auto rc = DeltaChain::SearchChildNode(head, key, closed, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        if (MoveToSibling(out_ptr, &key, closed, stack, moves)) return;
+        if constexpr (kReadOnly) {
+          head = MoveToSiblingForRead(out_ptr, &key, closed, stack, moves);
+          if (stack.empty()) return;  // traverse the tree from the root again
+          if (!head) {
+            head = mapping_table_->template Load<Delta>(stack.back());
+          }
+        } else {
+          if (MoveToSibling(out_ptr, &key, closed, stack, moves)) return;
+          head = mapping_table_->template Load<Delta>(stack.back());
+        }
         continue;
       }
 
@@ -2069,6 +2087,76 @@ class BwTree
       return false;  // retry the restored node
     }
 
+    return MoveTo(pid, stack, moves);
+  }
+
+  /**
+   * @brief Move a read-only search to a sibling node without waiting for or
+   * helping other threads.
+   *
+   * @param pid The page ID of a node to be searched next.
+   * @param key A search key (`nullptr` for searching the rightmost node).
+   * @param closed A flag for indicating closed/open-interval.
+   * @param stack A stack of traversed nodes.
+   * @param moves The horizontal moves of this search.
+   * @return A consolidated node to be read instead of the top node in the
+   * stack (`nullptr` if the search has moved to the sibling node or the stack
+   * has been cleared to traverse the tree from the root again).
+   * @note While a node is reserved for merging or its merging has been aborted
+   * without restoring the right sibling, writes for the right sibling wait, and
+   * so the consolidated node under the remove-node delta is the latest version
+   * of the right sibling.
+   */
+  auto
+  MoveToSiblingForRead(  //
+      const PageID pid,
+      const Key* key,
+      const bool closed,
+      std::vector<PageID>& stack,
+      SiblingMoves& moves)  //
+      -> const Delta*
+  {
+    const auto cur_pid = stack.back();
+    const auto* head = mapping_table_->template Load<Delta>(cur_pid);
+    auto next_pid = pid;
+    if (pid == cur_pid) {  // the node is merging its right sibling
+      const auto* reserve_d = DeltaChain::GetReservation(head);
+      if (!reserve_d) return nullptr;  // merging has been completed or aborted
+
+      // read the right sibling directly instead of waiting for merging
+      next_pid = reserve_d->template GetNext<const NodeHeader*>()->template GetNext<PageID>();
+      const auto* r_head = mapping_table_->template Load<Delta>(next_pid);
+      if (r_head->GetDeltaType() == DeltaType::kRemoveNode
+          && r_head->template GetPayload<PageID>() == cur_pid) {
+        return r_head->GetNext();
+      }
+    } else if (head->GetDeltaType() == DeltaType::kRemoveNode  //
+               && head->template GetPayload<PageID>() == pid   //
+               && IsMergeAborted(cur_pid, head, key, closed)) {
+      return head->GetNext();  // read the removed node without restoring it
+    }
+
+    MoveTo(next_pid, stack, moves);
+    return nullptr;
+  }
+
+  /**
+   * @brief Move a search to a given node and count the horizontal move.
+   *
+   * @param pid The page ID of a node to be searched next.
+   * @param stack A stack of traversed nodes.
+   * @param moves The horizontal moves of this search.
+   * @retval true If the search should traverse the tree from the root again
+   * (the stack is cleared).
+   * @retval false Otherwise.
+   */
+  static auto
+  MoveTo(  //
+      const PageID pid,
+      std::vector<PageID>& stack,
+      SiblingMoves& moves)  //
+      -> bool
+  {
     moves.AddMove();
     if (moves.NeedTraverseFromRoot()) {
       moves.traversed_from_root = true;  // traverse from the root only once
@@ -2156,8 +2244,8 @@ class BwTree
       PayloadBuf* const out)  //
       -> bool
   {
+    const auto* head = mapping_table_->template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      const auto* head = mapping_table_->template Load<Delta>(stack.back());
       switch (DeltaChain::SearchRecord(head, key, out_ptr)) {
         case ReturnCode::kRecordFound: {
           if (out) {
@@ -2170,8 +2258,12 @@ class BwTree
           return false;
         }
         [[unlikely]] case ReturnCode::kKeyIsInSibling: {
-          if (MoveToSibling(out_ptr, &key, kClosed, stack, moves)) {
-            SearchNode(stack, key, kClosed, moves);
+          head = MoveToSiblingForRead(out_ptr, &key, kClosed, stack, moves);
+          if (!head) {
+            if (stack.empty()) {
+              SearchNode<kForRead>(stack, key, kClosed, moves);
+            }
+            head = mapping_table_->template Load<Delta>(stack.back());
           }
           continue;
         }
@@ -2282,6 +2374,44 @@ class BwTree
   }
 
   /**
+   * @brief Get the head pointer of a logical node for reading it.
+   *
+   * Unlike `GetHead`, this function neither waits for nor helps other threads,
+   * and so it may return a frozen delta chain or a consolidated node under a
+   * remove-node delta.
+   *
+   * @param key A search key.
+   * @param closed A flag for indicating closed/open-interval.
+   * @param stack A stack of traversed nodes.
+   * @param moves The horizontal moves of this search.
+   * @return The head of this logical node.
+   */
+  auto
+  GetHeadForRead(  //
+      const Key& key,
+      const bool closed,
+      std::vector<PageID>& stack,
+      SiblingMoves& moves)  //
+      -> const Delta*
+  {
+    const auto* head = mapping_table_->template Load<Delta>(stack.back());
+    for (uintptr_t out_ptr{}; true;) {
+      if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
+          [[likely]] {
+        return head;
+      }
+      const auto level = head->GetLevel();
+      head = MoveToSiblingForRead(out_ptr, &key, closed, stack, moves);
+      if (!head) {
+        if (stack.empty()) {
+          SearchNode<kForRead>(stack, key, closed, moves, level);
+        }
+        head = mapping_table_->template Load<Delta>(stack.back());
+      }
+    }
+  }
+
+  /**
    * @brief Load a head of a delta chain in the top node of a given stack.
    *
    * If the node is frozen by other SMOs, this function waits for them until a
@@ -2364,20 +2494,22 @@ class BwTree
     stack.reserve(kExpectedTreeHeight);
     stack.emplace_back(root_.load(std::memory_order_relaxed));
     SiblingMoves moves{};
+    const auto* head = mapping_table_->template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      const auto pid = stack.back();
-      const auto* head = mapping_table_->template Load<Delta>(pid);
       const auto is_leaf = head->GetLevel() == 0;
-      if (is_leaf) {
-        head = LoadValidHead(stack);
-      }
-
       const auto rc = DeltaChain::SearchRightmost(head, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        if (MoveToSibling(out_ptr, nullptr, kClosed, stack, moves)) {
-          stack.emplace_back(root_.load(std::memory_order_relaxed));
+        head = MoveToSiblingForRead(out_ptr, nullptr, kClosed, stack, moves);
+        if (!head) {
+          if (stack.empty()) {
+            stack.emplace_back(root_.load(std::memory_order_relaxed));
+          }
+          head = mapping_table_->template Load<Delta>(stack.back());
         }
-      } else if (rc == ReturnCode::kRecordFound) {
+        continue;
+      }
+
+      if (rc == ReturnCode::kRecordFound) {
         const auto* entry_d = reinterpret_cast<const Delta*>(out_ptr);
         stack.emplace_back(entry_d->template GetPayload<PageID>());
       } else {  // reach a base node
@@ -2385,6 +2517,7 @@ class BwTree
         const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
         stack.emplace_back(node->GetChild(node->GetRecordCount() - 1));
       }
+      head = mapping_table_->template Load<Delta>(stack.back());
     }
   }
 
@@ -2405,7 +2538,7 @@ class BwTree
   {
     std::vector<PageID> stack{pid};
     SiblingMoves moves{};
-    return GetHead(key, kClosed, stack, moves);
+    return GetHeadForRead(key, kClosed, stack, moves);
   }
 
   /**
@@ -2441,8 +2574,8 @@ class BwTree
     }
 
     SiblingMoves moves{};
-    SearchNode(stack, key, kOpen, moves);
-    return GetHead(key, kOpen, stack, moves);
+    SearchNode<kForRead>(stack, key, kOpen, moves);
+    return GetHeadForRead(key, kOpen, stack, moves);
   }
 
   /*##########################################################################*
