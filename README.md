@@ -37,7 +37,7 @@ sudo apt update && sudo apt install -y build-essential cmake
 The following parameters are given to the constructors of `BwTree` instead of build options.
 
 - `delta_threshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: twice the position of the set bit in `page_size / 256`).
-- `min_node_size`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8`).
+- `min_node_size`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or `max_merged_size` if smaller). This threshold must not exceed `max_merged_size`.
 - `max_merged_size`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`).
 - `helping_wait_us`: Waiting for other threads for this time [us] before helping their consolidation or splitting, or aborting their merging (default: `BW_TREE_DEFAULT_HELPING_WAIT_TIME`).
 

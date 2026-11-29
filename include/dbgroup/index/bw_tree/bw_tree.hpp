@@ -185,13 +185,14 @@ class BwTree
    * consolidation (default: twice the position of the set bit in
    * `page_size / 256`).
    * @param min_node_size The size threshold for invoking a merge-operation
-   * (default: `page_size / 8`).
+   * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
    * `page_size / 2`).
    * @param helping_wait_us The time for waiting for other threads before
    * helping their SMOs [us] (default: `kDefaultHelpingWaitTime`).
    * @throws std::invalid_argument If the page size, the threshold of delta
-   * records, or the maximum size of merged nodes is invalid.
+   * records, the maximum size of merged nodes, or the size threshold for
+   * invoking a merge-operation is invalid.
    * @note This Bw-tree exclusively owns its garbage collector and mapping
    * table.
    */
@@ -205,8 +206,8 @@ class BwTree
       const size_t helping_wait_us = kDefaultHelpingWaitTime)
       : page_size_{VerifyPageSize(page_size)}
       , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
-      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
       , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
+      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_, max_merged_size_)}
       , helping_wait_time_{static_cast<int64_t>(helping_wait_us)}
       , mapping_table_{std::make_shared<MappingTable>(
             page_size_, std::make_shared<NodeGC>(gc_interval_ms, gc_thread_num))}
@@ -223,14 +224,14 @@ class BwTree
    * consolidation (default: twice the position of the set bit in
    * `page_size / 256`).
    * @param min_node_size The size threshold for invoking a merge-operation
-   * (default: `page_size / 8`).
+   * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
    * `page_size / 2`).
    * @param helping_wait_us The time for waiting for other threads before
    * helping their SMOs [us] (default: `kDefaultHelpingWaitTime`).
    * @throws std::invalid_argument If the mapping table is `nullptr`, or its
-   * page size, the threshold of delta records, or the maximum size of merged
-   * nodes is invalid.
+   * page size, the threshold of delta records, the maximum size of merged
+   * nodes, or the size threshold for invoking a merge-operation is invalid.
    * @note This Bw-tree uses the page size of `mapping_table` for its nodes and
    * the garbage collector owned by `mapping_table`.
    * @note Users are responsible for releasing the garbage collector and
@@ -246,8 +247,8 @@ class BwTree
       const size_t helping_wait_us = kDefaultHelpingWaitTime)
       : page_size_{VerifyPageSize(VerifyMappingTable(mapping_table.get()))}
       , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
-      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
       , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
+      , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_, max_merged_size_)}
       , helping_wait_time_{static_cast<int64_t>(helping_wait_us)}
       , mapping_table_{std::move(mapping_table)}
   {
@@ -3297,16 +3298,29 @@ class BwTree
    * @param min_node_size The size threshold for invoking a merge-operation
    * (`std::nullopt` for the default value).
    * @param page_size The verified page size for each node.
-   * @return The given threshold, or `page_size / 8` if not given.
+   * @param max_merged_size The verified maximum size of merged nodes.
+   * @return The verified threshold, or `page_size / 8` (or `max_merged_size`
+   * if smaller) if not given.
+   * @throws std::invalid_argument If the threshold exceeds the maximum size of
+   * merged nodes.
+   * @note A node whose usage is between the maximum size of merged nodes and
+   * the threshold would try merging on every consolidation but always fail, so
+   * the threshold must not exceed the maximum size.
    */
   [[nodiscard]]
   static auto
   VerifyMinNodeSize(  //
       const std::optional<size_t> min_node_size,
-      const size_t page_size)  //
+      const size_t page_size,
+      const size_t max_merged_size)  //
       -> size_t
   {
-    return min_node_size.value_or(page_size / kDefaultMinNodeSizeDivisor);
+    if (!min_node_size) return std::min(page_size / kDefaultMinNodeSizeDivisor, max_merged_size);
+    if (*min_node_size > max_merged_size) [[unlikely]] {
+      throw std::invalid_argument{
+          "The size threshold for merging must not exceed the maximum size of merged nodes."};
+    }
+    return *min_node_size;
   }
 
   /**
@@ -3563,11 +3577,12 @@ class BwTree
   /// @brief The number of delta records for invoking consolidation.
   const size_t delta_threshold_{};
 
+  /// @brief The maximum byte usage of merged nodes (without a header).
+  /// @note This must be initialized before `min_node_size_` for verification.
+  const size_t max_merged_size_{};
+
   /// @brief The size threshold for invoking a merge-operation.
   const size_t min_node_size_{};
-
-  /// @brief The maximum byte usage of merged nodes (without a header).
-  const size_t max_merged_size_{};
 
   /// @brief The time for waiting for other threads before helping their SMOs.
   const std::chrono::microseconds helping_wait_time_{};
