@@ -46,15 +46,9 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   )
 
   set(
-    BW_TREE_RETRY_THRESHOLD
-    "10" CACHE STRING
-    "The maximum number of retries for preventing busy loops."
-  )
-
-  set(
-    BW_TREE_SLEEP_TIME
-    "10" CACHE STRING
-    "A sleep time for preventing busy loops [us]."
+    BW_TREE_DEFAULT_HELPING_WAIT_TIME
+    "100" CACHE STRING
+    "The default time for waiting for other threads before helping their SMOs [us]."
   )
 
   #----------------------------------------------------------------------------#
@@ -94,8 +88,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
     BW_TREE_MAX_VARLEN_KEY_SIZE=${BW_TREE_MAX_VARLEN_KEY_SIZE}
     BW_TREE_MAX_VARLEN_PAYLOAD_SIZE=${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}
-    BW_TREE_RETRY_THRESHOLD=${BW_TREE_RETRY_THRESHOLD}
-    BW_TREE_SLEEP_TIME=${BW_TREE_SLEEP_TIME}
+    BW_TREE_DEFAULT_HELPING_WAIT_TIME=${BW_TREE_DEFAULT_HELPING_WAIT_TIME}
   )
   target_include_directories(${PROJECT_NAME} INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

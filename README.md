@@ -29,17 +29,17 @@ sudo apt update && sudo apt install -y build-essential cmake
 #### Tuning Parameters
 
 - `BW_TREE_PAGE_SIZE`: Page size in bytes (default `1024`).
-- `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads if the number of delta records exceeds this threshold (default `64`).
+- `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads (or helping them) if the number of delta records exceeds this threshold (default `64`).
 - `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
 - `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
-- `BW_TREE_RETRY_THRESHOLD`: The maximum number of retries for preventing busy loops (default `10`).
-- `BW_TREE_SLEEP_TIME`: A sleep time for preventing busy loops [us] (default `10`).
+- `BW_TREE_DEFAULT_HELPING_WAIT_TIME`: The default time for waiting for other threads before helping their SMOs [us] (default `100`).
 
 The following parameters are given to the constructors of `BwTree` instead of build options.
 
 - `delta_threshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: twice the position of the set bit in `page_size / 256`).
 - `min_node_size`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8`).
 - `max_merged_size`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`).
+- `helping_wait_us`: Waiting for other threads for this time [us] before helping their consolidation or splitting (default: `BW_TREE_DEFAULT_HELPING_WAIT_TIME`).
 
 #### Build Options for Unit Testing
 
@@ -111,6 +111,7 @@ auto tree = BwTree_t::Builder{}
                 .SetDeltaRecordThreshold(10)
                 .SetMinNodeSize(1024)
                 .SetMaxMergedSize(4096)
+                .SetHelpingWaitTime(100)
                 .Build();  // std::unique_ptr<BwTree_t>
 ```
 

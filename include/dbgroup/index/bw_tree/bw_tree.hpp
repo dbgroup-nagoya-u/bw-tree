@@ -22,6 +22,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -117,6 +118,7 @@ class BwTree
    * Type aliases
    *##########################################################################*/
 
+  using Clock = std::chrono::steady_clock;
   using KeyWOPtr = std::remove_pointer_t<Key>;
   using PageID = uint64_t;
   using DeltaPage = component::DeltaPage<!IsVarLenData<Key>() && !IsVarLenData<Payload>()>;
@@ -186,6 +188,8 @@ class BwTree
    * (default: `page_size / 8`).
    * @param max_merged_size The maximum size of merged nodes (default:
    * `page_size / 2`).
+   * @param helping_wait_us The time for waiting for other threads before
+   * helping their SMOs [us] (default: `kDefaultHelpingWaitTime`).
    * @throws std::invalid_argument If the page size, the threshold of delta
    * records, or the maximum size of merged nodes is invalid.
    * @note This Bw-tree exclusively owns its garbage collector and mapping
@@ -197,11 +201,13 @@ class BwTree
       const size_t gc_thread_num = kDefaultGCThreadNum,
       const std::optional<size_t> delta_threshold = std::nullopt,
       const std::optional<size_t> min_node_size = std::nullopt,
-      const std::optional<size_t> max_merged_size = std::nullopt)
+      const std::optional<size_t> max_merged_size = std::nullopt,
+      const size_t helping_wait_us = kDefaultHelpingWaitTime)
       : page_size_{VerifyPageSize(page_size)}
       , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
       , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
       , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
+      , helping_wait_time_{static_cast<int64_t>(helping_wait_us)}
       , mapping_table_{std::make_shared<MappingTable>(
             page_size_, std::make_shared<NodeGC>(gc_interval_ms, gc_thread_num))}
       , is_standalone_{true}
@@ -220,6 +226,8 @@ class BwTree
    * (default: `page_size / 8`).
    * @param max_merged_size The maximum size of merged nodes (default:
    * `page_size / 2`).
+   * @param helping_wait_us The time for waiting for other threads before
+   * helping their SMOs [us] (default: `kDefaultHelpingWaitTime`).
    * @throws std::invalid_argument If the mapping table is `nullptr`, or its
    * page size, the threshold of delta records, or the maximum size of merged
    * nodes is invalid.
@@ -234,11 +242,13 @@ class BwTree
       std::shared_ptr<MappingTable> mapping_table,
       const std::optional<size_t> delta_threshold = std::nullopt,
       const std::optional<size_t> min_node_size = std::nullopt,
-      const std::optional<size_t> max_merged_size = std::nullopt)
+      const std::optional<size_t> max_merged_size = std::nullopt,
+      const size_t helping_wait_us = kDefaultHelpingWaitTime)
       : page_size_{VerifyPageSize(VerifyMappingTable(mapping_table.get()))}
       , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
       , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_)}
       , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
+      , helping_wait_time_{static_cast<int64_t>(helping_wait_us)}
       , mapping_table_{std::move(mapping_table)}
   {
     CreateEmptyRoot();
@@ -364,7 +374,8 @@ class BwTree
       SearchNode(stack, key, kClosed);
       head = GetHead(key, kClosed, stack);
     } else {
-      head = LoadValidHead(SearchLeftmostLeaf());
+      const std::vector<PageID> stack{SearchLeftmostLeaf()};
+      head = LoadValidHead(stack);
     }
 
     constexpr bool kForward = true;
@@ -1385,11 +1396,11 @@ class BwTree
     {
       if (mapping_table_) {
         return std::make_unique<BwTree>(  //
-            mapping_table_, delta_threshold_, min_node_size_, max_merged_size_);
+            mapping_table_, delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_);
       }
       return std::make_unique<BwTree>(               //
           page_size_, gc_interval_, gc_thread_num_,  //
-          delta_threshold_, min_node_size_, max_merged_size_);
+          delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_);
     }
 
     /*########################################################################*
@@ -1479,6 +1490,20 @@ class BwTree
     }
 
     /**
+     * @param helping_wait_us The time for waiting for other threads before
+     * helping their SMOs [us].
+     * @return Oneself.
+     */
+    auto
+    SetHelpingWaitTime(                         //
+        const size_t helping_wait_us) noexcept  //
+        -> Builder&
+    {
+      helping_wait_time_ = helping_wait_us;
+      return *this;
+    }
+
+    /**
      * @param mapping_table A mapping table shared with other indexes.
      * @return Oneself.
      * @note A set mapping table takes priority over the page size and the
@@ -1518,6 +1543,10 @@ class BwTree
     /// @brief The maximum size of merged nodes (the default value is computed
     /// from the page size if not set).
     std::optional<size_t> max_merged_size_{};
+
+    /// @brief The time for waiting for other threads before helping their SMOs
+    /// [us].
+    size_t helping_wait_time_{kDefaultHelpingWaitTime};
 
     /// @brief A mapping table shared with other indexes (if set).
     std::shared_ptr<MappingTable> mapping_table_{};
@@ -1567,6 +1596,9 @@ class BwTree
 
   /// @brief An expected maximum height of a tree.
   static constexpr size_t kExpectedTreeHeight = 8;
+
+  /// @brief A flag for allowing merging in SMOs.
+  static constexpr bool kAllowMerge = true;
 
   /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarKeySize : sizeof(Key);
@@ -2017,7 +2049,7 @@ class BwTree
       -> std::tuple<const Delta*, ReturnCode, bool>
   {
     for (uintptr_t out_ptr{}; true;) {
-      const auto* head = LoadValidHead(stack.back());
+      const auto* head = LoadValidHead(stack);
       auto rc = DeltaChain::SearchRecord(head, key, out_ptr);
       auto is_lowest = false;
       switch (rc) {
@@ -2071,7 +2103,7 @@ class BwTree
       -> const Delta*
   {
     for (uintptr_t out_ptr{}; true;) {
-      const auto* head = LoadValidHead(stack.back());
+      const auto* head = LoadValidHead(stack);
       if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
           [[likely]] {
         return head;
@@ -2081,29 +2113,52 @@ class BwTree
   }
 
   /**
-   * @brief Load a head of a delta chain in a given logical node.
+   * @brief Load a head of a delta chain in the top node of a given stack.
    *
-   * This function waits for other threads if the given logical node is in
-   * SMOs.
+   * If the node is frozen by other SMOs, this function waits for them until a
+   * deadline and then helps their consolidation or splitting.
    *
-   * @param pid The page ID of a target node.
+   * @param stack A stack of traversed nodes.
    * @return A head of a delta chain.
    */
   auto
-  LoadValidHead(         //
-      const PageID pid)  //
+  LoadValidHead(                         //
+      const std::vector<PageID>& stack)  //
       -> const Delta*
   {
+    const auto pid = stack.back();
+    const Delta* head = nullptr;
+    const auto is_valid = [&]() -> bool {
+      head = mapping_table_->template Load<Delta>(pid);
+      return !head->NeedWaitSMOs(max_usage_);
+    };
+    if (is_valid()) [[likely]] {
+      return head;
+    }
+
+    const auto deadline = Clock::now() + helping_wait_time_;
     while (true) {
-      for (size_t i = 1; true; ++i) {
-        const auto* head = mapping_table_->template Load<Delta>(pid);
-        if (!head->NeedWaitSMOs(max_usage_)) [[likely]] {
-          return head;
-        }
-        if (i >= kRetryNum) break;
-        CPP_UTILITY_SPINLOCK_HINT
+      ::dbgroup::lock::SpinWithYield([&]() -> bool {
+        return is_valid() || DeltaChain::IsReserved(head) || Clock::now() >= deadline;
+      });
+      if (!head->NeedWaitSMOs(max_usage_)) return head;
+
+      if (DeltaChain::IsReserved(head)) {
+        // the merging thread will complete or abort merging
+        ::dbgroup::lock::SpinWithYield(
+            [&]() -> bool { return is_valid() || !DeltaChain::IsReserved(head); });
+        if (!head->NeedWaitSMOs(max_usage_)) return head;
+        continue;
       }
-      std::this_thread::sleep_for(kShortSleep);
+
+      // the deadline has passed, so help the SMOs of other threads
+      auto help_stack = stack;
+      if (head->GetLevel() == 0) {
+        TrySMOs<LeafNode>(head, help_stack, !kAllowMerge);
+      } else {
+        TrySMOs<InnerNode>(head, help_stack, !kAllowMerge);
+      }
+      if (is_valid()) return head;
     }
   }
 
@@ -2149,7 +2204,7 @@ class BwTree
       const auto* head = mapping_table_->template Load<Delta>(pid);
       const auto is_leaf = head->GetLevel() == 0;
       if (is_leaf) {
-        head = LoadValidHead(pid);
+        head = LoadValidHead(stack);
       }
 
       const auto rc = DeltaChain::SearchRightmost(head, out_ptr);
@@ -2233,12 +2288,15 @@ class BwTree
    * @tparam NodeT A class of target nodes.
    * @param head A head delta record of a target delta chain.
    * @param stack A stack of traversed nodes.
+   * @param allow_merge A flag for allowing merging (false for helping other
+   * threads).
    */
   template <class NodeT>
   void
   TrySMOs(  //
-      Delta* head,
-      std::vector<PageID>& stack)
+      const Delta* head,
+      std::vector<PageID>& stack,
+      const bool allow_merge = kAllowMerge)
   {
     NodeT* new_node = nullptr;
     NodeT* r_node = nullptr;
@@ -2248,14 +2306,16 @@ class BwTree
     if (DeltaChain::IsReserved(head)) return;  // the merging thread will consolidate this node
 
     const auto rc = TryConsolidate(head, new_node, r_node);
-    if (rc == kTryMerge) {
+    if (rc == kTrySplit) {
+      Split(head, new_node, r_node, stack);
+      return;
+    }
+    if (rc == kTryMerge && allow_merge) {
       TryMerge(head, new_node, stack);
       return;  // the pages have been removed in `TryMerge`
     }
 
-    if (rc == kTrySplit) {
-      Split(new_node, r_node, stack);
-    } else if (!mapping_table_->CASStrong(pid, head, new_node)) [[unlikely]] {
+    if (!mapping_table_->CASStrong(pid, head, new_node)) [[unlikely]] {
       FreeNode(new_node);
       return;
     }
@@ -2382,48 +2442,66 @@ class BwTree
    * @brief Try splitting a target node.
    *
    * @tparam NodeT A class of split nodes.
+   * @param head The head of a frozen delta chain to be split.
    * @param l_node A split-left node to be updated.
    * @param r_node A split-right node to be inserted to this tree.
    * @param stack A stack of traversed nodes.
+   * @note Only the thread that succeeds in installing the split nodes inserts
+   * the index-entry of the split-right node into the parent.
    */
   template <class NodeT>
   void
   Split(  //
+      const Delta* head,
       NodeT* l_node,
-      const NodeT* r_node,
+      NodeT* r_node,
       std::vector<PageID>& stack)
   {
     const auto r_pid = mapping_table_->ReservePageID();
     mapping_table_->Store(r_pid, r_node);
     l_node->SetNext(r_pid);
     const auto l_pid = stack.back();
-    mapping_table_->Store(l_pid, l_node);
+    if (!mapping_table_->CASStrong(l_pid, head, l_node)) [[unlikely]] {
+      // other threads have split the node, so release the unused one
+      mapping_table_->Store(r_pid, nullptr);
+      mapping_table_->DeletePageID(r_pid);
+      FreeNode(l_node);
+      FreeNode(r_node);
+      return;
+    }
+    AddToGC(head);
     stack.pop_back();  // remove the split child node to modify its parent node
 
     auto* entry_d = new (AllocDelta(Delta::GetDeltaSize(r_node)))  //
         Delta{DeltaType::kInsert, r_node, r_pid};
-    const auto& key = r_node->GetLowKey();
-    const auto rec_len = r_node->GetLowKeyLen() + kPtrLen + kMetaLen;
+    const auto key_len = r_node->GetLowKeyLen();
+    const auto rec_len = key_len + kPtrLen + kMetaLen;
     const auto level = r_node->GetLevel() + 1;
+
+    // copy the separator key because helping other threads while searching the
+    // parent may overwrite thread-local buffers for variable-length keys
+    const auto& key = component::DeepCopy<Key>(r_node->GetLowKey(), key_len);
     while (true) {
       if (!SearchNode(stack, key, kClosed, level)) [[unlikely]] {  // split the root
         if (!TryRootSplit(entry_d, l_pid)) continue;
         FreeDelta(entry_d);
-        return;
+        break;
       }
 
-      while (true) {
-        const auto* head = GetHead(key, kClosed, stack);
-        entry_d->SetNext(head, rec_len, 1);
-        if (!mapping_table_->CAS(stack.back(), head, entry_d)) [[unlikely]] {
-          continue;
-        }
-
-        if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-          TrySMOs<InnerNode>(entry_d, stack);
-        }
-        return;
+      const auto* parent_head = GetHead(key, kClosed, stack);
+      entry_d->SetNext(parent_head, rec_len, 1);
+      if (!mapping_table_->CAS(stack.back(), parent_head, entry_d)) [[unlikely]] {
+        continue;  // the top of the stack is still in the parent level
       }
+
+      if (entry_d->NeedConsolidation(delta_threshold_, max_usage_)) {
+        TrySMOs<InnerNode>(entry_d, stack);
+      }
+      break;
+    }
+
+    if constexpr (IsVarLenData<Key>()) {
+      ::dbgroup::memory::Release<KeyWOPtr>(key);
     }
   }
 
@@ -3142,6 +3220,9 @@ class BwTree
 
   /// @brief The maximum byte usage of merged nodes (without a header).
   const size_t max_merged_size_{};
+
+  /// @brief The time for waiting for other threads before helping their SMOs.
+  const std::chrono::microseconds helping_wait_time_{};
 
   /// @brief The maximum byte usage of nodes (without a header) for invoking a
   /// split-operation.

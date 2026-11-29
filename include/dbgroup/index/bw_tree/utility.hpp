@@ -18,7 +18,6 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_UTILITY_HPP_
 
 // C++ standard libraries
-#include <chrono>
 #include <cstddef>
 
 // our libraries
@@ -62,7 +61,7 @@ constexpr size_t kDefaultMaxMergedSizeDivisor = 2;
 constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
 
 /// @brief The maximum number of delta records in a chain (threads wait for
-/// other threads if a chain reaches this threshold).
+/// other threads or help them if a chain reaches this threshold).
 constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
 /// @brief The maximum size of variable-length keys.
@@ -71,11 +70,9 @@ constexpr size_t kMaxVarKeySize = BW_TREE_MAX_VARLEN_KEY_SIZE;
 /// @brief The maximum size of variable-length payloads.
 constexpr size_t kMaxVarPaySize = BW_TREE_MAX_VARLEN_PAYLOAD_SIZE;
 
-/// @brief The maximum number of retries for preventing busy loops.
-constexpr size_t kRetryNum = BW_TREE_RETRY_THRESHOLD;
-
-/// @brief A sleep time for preventing busy loops [us].
-constexpr auto kShortSleep = std::chrono::microseconds{BW_TREE_SLEEP_TIME};
+/// @brief The default time for waiting for other threads before helping their
+/// SMOs [us].
+constexpr size_t kDefaultHelpingWaitTime = BW_TREE_DEFAULT_HELPING_WAIT_TIME;
 
 }  // namespace dbgroup::index::bw_tree
 
