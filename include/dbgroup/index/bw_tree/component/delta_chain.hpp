@@ -464,6 +464,36 @@ class DeltaChain
   }
 
   /**
+   * @brief Get the pending reservation of merging in a given node.
+   *
+   * @param delta The head record in a delta-chain.
+   * @return The reserve-merge delta if the node is reserved and merging has
+   * been neither completed nor aborted (`nullptr` otherwise).
+   */
+  static auto
+  GetReservation(                         //
+      const DeltaRecord* delta) noexcept  //
+      -> const DeltaRecord*
+  {
+    for (; true; delta = delta->GetNext()) {
+      switch (delta->GetDeltaType()) {
+        case kReserveMerge: {
+          return delta;
+        }
+        case kMerge:
+        case kAbortMerge:
+        case kRemoveNode:
+        case kNotDelta: {
+          return nullptr;
+        }
+        default: {
+          break;  // check the next delta record
+        }
+      }
+    }
+  }
+
+  /**
    * @brief Check whether a given node is reserved for merging its right
    * sibling.
    *
@@ -477,22 +507,7 @@ class DeltaChain
       const DeltaRecord* delta) noexcept  //
       -> bool
   {
-    for (; true; delta = delta->GetNext()) {
-      switch (delta->GetDeltaType()) {
-        case kReserveMerge: {
-          return true;
-        }
-        case kMerge:
-        case kAbortMerge:
-        case kRemoveNode:
-        case kNotDelta: {
-          return false;
-        }
-        default: {
-          break;  // check the next delta record
-        }
-      }
-    }
+    return static_cast<bool>(GetReservation(delta));
   }
 
   /**

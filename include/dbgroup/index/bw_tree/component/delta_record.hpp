@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -160,6 +161,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * @param merged_pid The page ID of the left node that merges the removed
    * node.
    * @param removed_pid The page ID of the removed node.
+   * @param merge_id The ID of the merge-operation that removes the node.
    * @note The page of this record must have `GetIndexDeleteSize(removed_node)`
    * bytes.
    * @note This delta keeps the page ID of the left (merging) node so that
@@ -171,18 +173,41 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   DeltaRecord(  //
       const Node* removed_node,
       const PageID merged_pid,
-      const PageID removed_pid) noexcept
+      const PageID removed_pid,
+      const uint64_t merge_id) noexcept
       : Header{removed_node->GetLevel() + 1, kDelete}
   {
     std::memcpy(ShiftAddr(this, kHeaderLen), &removed_pid, kPtrLen);
-    SetIndexEntry(kHeaderLen + kPtrLen, removed_node, merged_pid);
+    std::memcpy(ShiftAddr(this, kHeaderLen + kPtrLen), &merge_id, kPtrLen);
+    SetIndexEntry(kHeaderLen + kSMOInfoLen, removed_node, merged_pid);
   }
 
   /**
-   * @brief Construct a new delta record for removing a node or reserving
-   * merging.
+   * @brief Construct a new delta record for removing a node.
    *
-   * @param d_type A remove-node or reserve-merge delta.
+   * @param level The level of a target node.
+   * @param l_pid The page ID of the left sibling (i.e., merging) node.
+   * @param merge_id The ID of the merge-operation that removes the node.
+   * @note The page of this record must have `GetRemoveNodeSize()` bytes.
+   * @note This delta keeps the state of the merge-operation for releasing the
+   * removed node (see `MarkMergeCommitted` and `MarkEntryConsolidated`).
+   */
+  DeltaRecord(  //
+      const size_t level,
+      const PageID l_pid,
+      const uint64_t merge_id) noexcept
+      : Header{level, kRemoveNode}
+      , meta_{kHeaderLen, 0, kPtrLen}
+  {
+    std::memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
+    const auto state = merge_id << kMergeIDShift;
+    std::memcpy(ShiftAddr(this, kHeaderLen + kPtrLen), &state, kPtrLen);
+  }
+
+  /**
+   * @brief Construct a new delta record for reserving merging.
+   *
+   * @param d_type A reserve-merge delta.
    * @param level The level of a target node.
    * @param l_pid The page ID of the left sibling (i.e., merging) node.
    * @note The page of this record must have `GetDeltaSize()` bytes.
@@ -266,11 +291,22 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Node* node) noexcept  //
       -> size_t
   {
-    return GetDeltaSize(node) + kPtrLen;
+    return GetDeltaSize(node) + kSMOInfoLen;
   }
 
   /**
-   * @return The size of a remove-node/reserve-merge/abort-merge delta record.
+   * @return The size of a remove-node delta record.
+   */
+  [[nodiscard]]
+  static constexpr auto
+  GetRemoveNodeSize() noexcept  //
+      -> size_t
+  {
+    return kHeaderLen + kSMOInfoLen;
+  }
+
+  /**
+   * @return The size of a reserve-merge/abort-merge delta record.
    */
   [[nodiscard]]
   static constexpr auto
@@ -293,7 +329,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
     constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
     constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
-    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + 2 * kPtrLen;
+    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + kPtrLen + kSMOInfoLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
   }
 
@@ -339,8 +375,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetSize() const noexcept  //
       -> size_t
   {
-    const auto removed_len = IsIndexDelete() ? kPtrLen : 0;
-    return kHeaderLen + removed_len + meta_.rec_len + high_meta_.key_len;
+    const auto info_len = (IsIndexDelete() || delta_type_ == kRemoveNode) ? kSMOInfoLen : 0;
+    const auto rec_len = (delta_type_ == kRemoveNode) ? 0 : meta_.rec_len;
+    return kHeaderLen + info_len + rec_len + high_meta_.key_len;
   }
 
   /**
@@ -445,6 +482,70 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     PageID pid{};
     std::memcpy(&pid, ShiftAddr(this, kHeaderLen), kPtrLen);
     return pid;
+  }
+
+  /**
+   * @return The ID of the merge-operation of this index-delete/remove-node
+   * delta.
+   */
+  [[nodiscard]]
+  auto
+  GetMergeID() const noexcept  //
+      -> uint64_t
+  {
+    if (delta_type_ == kRemoveNode) return LoadMergeState() >> kMergeIDShift;
+
+    assert(IsIndexDelete());
+    uint64_t merge_id{};
+    std::memcpy(&merge_id, ShiftAddr(this, kHeaderLen + kPtrLen), kPtrLen);
+    return merge_id;
+  }
+
+  /**
+   * @brief Record that the merge-operation of this remove-node delta has been
+   * committed.
+   *
+   * @retval true If the index-entry of the removed node has been already
+   * consolidated (i.e., the caller must release the removed node).
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  MarkMergeCommitted() const noexcept  //
+      -> bool
+  {
+    const auto old = GetMergeState().fetch_or(kMergeCommitted, std::memory_order_acq_rel);
+    return (old & kMergeCommitted) == 0 && (old & kEntryConsolidated) != 0;
+  }
+
+  /**
+   * @brief Record that the index-delete delta of the removed node has been
+   * consolidated.
+   *
+   * @retval true If the merge-operation has been already committed (i.e., the
+   * caller must release the removed node).
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  MarkEntryConsolidated() const noexcept  //
+      -> bool
+  {
+    const auto old = GetMergeState().fetch_or(kEntryConsolidated, std::memory_order_acq_rel);
+    return (old & kEntryConsolidated) == 0 && (old & kMergeCommitted) != 0;
+  }
+
+  /**
+   * @retval true If the merge-operation of this remove-node delta has been
+   * committed.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  IsMergeCommitted() const noexcept  //
+      -> bool
+  {
+    return (LoadMergeState() & kMergeCommitted) != 0;
   }
 
   /**
@@ -698,6 +799,20 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
 
+  /// @brief The length of SMO information (the page ID of a removed node or
+  /// the left node and the state of a merge-operation).
+  static constexpr size_t kSMOInfoLen = 2 * kPtrLen;
+
+  /// @brief A flag for indicating that a merge-operation has been committed.
+  static constexpr uint64_t kMergeCommitted = 0b01;
+
+  /// @brief A flag for indicating that the index-delete delta of a removed
+  /// node has been consolidated.
+  static constexpr uint64_t kEntryConsolidated = 0b10;
+
+  /// @brief The number of bits for the flags of merge states.
+  static constexpr size_t kMergeIDShift = 2;
+
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};
 
@@ -727,6 +842,30 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> const void*
   {
     return ShiftAddr(this, meta_.offset + meta_.key_len);
+  }
+
+  /**
+   * @return The state of a merge-operation in this remove-node delta.
+   */
+  [[nodiscard]]
+  auto
+  GetMergeState() const noexcept  //
+      -> std::atomic_ref<uint64_t>
+  {
+    assert(delta_type_ == kRemoveNode);
+    auto* addr = const_cast<void*>(ShiftAddr(this, kHeaderLen + kPtrLen));
+    return std::atomic_ref<uint64_t>{*static_cast<uint64_t*>(addr)};
+  }
+
+  /**
+   * @return The current state of a merge-operation in this remove-node delta.
+   */
+  [[nodiscard]]
+  auto
+  LoadMergeState() const noexcept  //
+      -> uint64_t
+  {
+    return GetMergeState().load(std::memory_order_acquire);
   }
 
   /**
@@ -775,6 +914,13 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     high_meta_ = Metadata{offset, key_len, key_len};
     StoreKey(ShiftAddr(this, offset), *high_key, key_len);
   }
+
+  /*##########################################################################*
+   * Static assertions
+   *##########################################################################*/
+
+  // the states of merge-operations must be aligned for atomic operations.
+  static_assert((kHeaderLen + kPtrLen) % std::atomic_ref<uint64_t>::required_alignment == 0);
 
   /*##########################################################################*
    * Internal member variables
