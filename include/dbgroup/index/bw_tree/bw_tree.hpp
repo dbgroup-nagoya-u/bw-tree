@@ -482,7 +482,7 @@ class BwTree
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
     auto* cur = old ? old : &buf;
     const void* src = GetSrcAddr(payload);
-    const auto rec_len = key_len + pay_len + kMetaLen;
+    const auto rec_len = key_len + pay_len + kMetaSize;
     auto* write_d = new (AllocDelta(Delta::GetDeltaSize(key_len, pay_len)))
         Delta{DeltaType::kInsert, key, key_len, src, pay_len};
     Delta* merged_d = nullptr;
@@ -561,7 +561,7 @@ class BwTree
     component::VerifyPayloadLength<Payload>(pay_len);
     const auto guard = gc_->CreateEpochGuard();
 
-    const auto rec_len = key_len + pay_len + kMetaLen;
+    const auto rec_len = key_len + pay_len + kMetaSize;
     auto* insert_d = new (AllocDelta(Delta::GetDeltaSize(key_len, pay_len)))
         Delta{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
 
@@ -701,7 +701,7 @@ class BwTree
         return false;
       }
 
-      const auto del_len = is_lowest ? out->len : key_len + out->len + kMetaLen;
+      const auto del_len = is_lowest ? out->len : key_len + out->len + kMetaSize;
       delete_d->SetLowKey(is_lowest);
       delete_d->SetNext(head, -static_cast<int64_t>(del_len), -1);
       if (mapping_table_->CAS(stack.back(), head, delete_d)) [[likely]] {
@@ -1636,19 +1636,19 @@ class BwTree
   static constexpr size_t kPtrLen = sizeof(PageID);
 
   /// @brief The length of record metadata.
-  static constexpr size_t kMetaLen = sizeof(component::Metadata);
+  static constexpr size_t kMetaSize = sizeof(component::Metadata);
 
-  /// @brief Header length in bytes.
-  static constexpr size_t kHeaderLen = NodeHeader::kHeaderLen;
+  /// @brief The size of headers in bytes.
+  static constexpr size_t kHeaderSize = NodeHeader::kHeaderSize;
 
   /// @brief The maximum size of delta records.
   static constexpr size_t kDeltaRecSize = Delta::template GetMaxDeltaSize<Payload>();
 
   /// @brief The expected length of records in leaf nodes for bulkloading.
-  static constexpr size_t kExpLeafRecLen = sizeof(Key) + sizeof(Payload) + kMetaLen;
+  static constexpr size_t kExpLeafRecLen = sizeof(Key) + sizeof(Payload) + kMetaSize;
 
   /// @brief The expected length of records in inner nodes for bulkloading.
-  static constexpr size_t kExpInnerRecLen = sizeof(Key) + kPtrLen + kMetaLen;
+  static constexpr size_t kExpInnerRecLen = sizeof(Key) + kPtrLen + kMetaSize;
 
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};
@@ -1920,7 +1920,7 @@ class BwTree
     const NodeHeader* high_node = nullptr;
     auto add_base = [&](const Header* page) {
       const auto* node = static_cast<const NodeHeader*>(page);
-      actual_usage += kHeaderLen + node->GetUsage();
+      actual_usage += kHeaderSize + node->GetUsage();
       virtual_usage += page_size_;
       if (!high_node) {
         high_node = node;  // the first base node has the highest key
@@ -2670,7 +2670,8 @@ class BwTree
     Consolidate(new_node, r_node, nodes, records, rec_num, do_split);
 
     if (do_split) return kTrySplit;
-    if ((usage < min_node_size_ || new_node->IsAlmostEmpty()) && new_node->GetHighKeyLen() > 0) {
+    if ((kHeaderSize + usage < min_node_size_ || new_node->IsAlmostEmpty())
+        && new_node->GetHighKeyLen() > 0) {
       return kTryMerge;
     }
     return kConsolidate;
@@ -2814,7 +2815,7 @@ class BwTree
     auto* entry_d = new (AllocDelta(Delta::GetDeltaSize(node)))  //
         Delta{DeltaType::kInsert, node, pid};
     const auto key_len = node->GetLowKeyLen();
-    const auto rec_len = key_len + kPtrLen + kMetaLen;
+    const auto rec_len = key_len + kPtrLen + kMetaSize;
     const auto level = node->GetLevel() + 1;
 
     // copy the separator key because helping other threads while searching the
@@ -2970,9 +2971,9 @@ class BwTree
       NodeT*& sib_node)  //
       -> const Delta*
   {
-    const auto max_size = l_node->IsAlmostEmpty() ? max_usage_ : max_merged_size_;
+    const size_t max_size = l_node->IsAlmostEmpty() ? page_size_ : max_merged_size_;
     if (r_head->GetDeltaType() != DeltaType::kRemoveNode && !DeltaChain::IsReserved(r_head)
-        && l_node->GetUsage() + r_head->GetUsage() <= max_size) {
+        && kHeaderSize + l_node->GetUsage() + r_head->GetUsage() <= max_size) {
       NodeT* no_split = nullptr;  // the sibling node is sufficiently small
       [[maybe_unused]] const auto rc = TryConsolidate(r_head, sib_node, no_split);
       assert(rc != kTrySplit);
@@ -3126,7 +3127,7 @@ class BwTree
     auto* delete_d = new (AllocDelta(Delta::GetIndexDeleteSize(removed_node)))
         Delta{removed_node, merged_pid, removed_pid, merge_id};
     const auto key_len = removed_node->GetLowKeyLen();
-    const auto rec_len = static_cast<int64_t>(key_len + kPtrLen + kMetaLen);
+    const auto rec_len = static_cast<int64_t>(key_len + kPtrLen + kMetaSize);
     const auto level = removed_node->GetLevel() + 1;
 
     // copy the deleted key because helping other threads while searching the
@@ -3323,7 +3324,7 @@ class BwTree
       -> size_t
   {
     constexpr auto kRecLen = std::is_same_v<NodeT, LeafNode> ? kExpLeafRecLen : kExpInnerRecLen;
-    const auto capacity = static_cast<double>(page_size_ - kHeaderLen - kMaxKeyLen) * fill_factor;
+    const auto capacity = static_cast<double>(page_size_ - kHeaderSize - kMaxKeyLen) * fill_factor;
     const auto rec_num =
         std::max(static_cast<size_t>(capacity) / kRecLen, NodeHeader::kMinBulkRecNum);
     return (n + rec_num - 1) / rec_num;
@@ -3481,8 +3482,7 @@ class BwTree
    * for the default value).
    * @param page_size The verified page size for each node.
    * @return The verified maximum size, or `page_size / 2` if not given.
-   * @throws std::invalid_argument If the maximum size exceeds the capacity of
-   * a node.
+   * @throws std::invalid_argument If the maximum size exceeds the page size.
    */
   [[nodiscard]]
   static auto
@@ -3492,8 +3492,8 @@ class BwTree
       -> size_t
   {
     const auto max_size = max_merged_size.value_or(page_size / kDefaultMaxMergedSizeDivisor);
-    if (page_size - kHeaderLen < max_size) [[unlikely]] {
-      throw std::invalid_argument{"The maximum size of merged nodes is too large."};
+    if (max_size > page_size) [[unlikely]] {
+      throw std::invalid_argument{"The maximum size of merged nodes exceeds the page size."};
     }
     return max_size;
   }
@@ -3554,8 +3554,9 @@ class BwTree
     if (std::isnan(fill_factor) || fill_factor <= 0.0 || fill_factor > 1.0) [[unlikely]] {
       throw std::invalid_argument{"The fill factor must be in (0, 1]."};
     }
-    const auto capacity = static_cast<double>(page_size_ - kHeaderLen - kMaxKeyLen);
-    if (capacity * fill_factor < static_cast<double>(min_node_size_)) [[unlikely]] {
+    const auto capacity = static_cast<double>(page_size_ - kHeaderSize - kMaxKeyLen);
+    const auto filled_usage = static_cast<double>(kHeaderSize) + (capacity * fill_factor);
+    if (filled_usage < static_cast<double>(min_node_size_)) [[unlikely]] {
       throw std::invalid_argument{"The fill factor is too small to avoid merging."};
     }
   }
@@ -3728,7 +3729,7 @@ class BwTree
   /// @brief The number of delta records for invoking consolidation.
   const size_t delta_threshold_{};
 
-  /// @brief The maximum byte usage of merged nodes (without a header).
+  /// @brief The maximum size of merged nodes.
   /// @note This must be initialized before `min_node_size_` for verification.
   const size_t max_merged_size_{};
 
@@ -3740,7 +3741,7 @@ class BwTree
 
   /// @brief The maximum byte usage of nodes (without a header) for invoking a
   /// split-operation.
-  const size_t max_usage_{page_size_ - kHeaderLen};
+  const size_t max_usage_{page_size_ - kHeaderSize};
 
   /// @brief The page ID of the root node of this Bw-tree.
   std::atomic_uint64_t root_{};

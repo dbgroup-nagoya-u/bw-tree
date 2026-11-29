@@ -71,8 +71,8 @@ class NodeHeader : public PageHeader<Key, Comp>
    * Public constants
    *##########################################################################*/
 
-  /// @brief Header length in bytes.
-  static constexpr size_t kHeaderLen = sizeof(Header) + 2 * sizeof(uint32_t);
+  /// @brief The size of headers in bytes.
+  static constexpr size_t kHeaderSize = sizeof(Header) + 2 * sizeof(uint32_t);
 
   /// @brief The minimum number of records in bulkloaded nodes.
   static constexpr size_t kMinBulkRecNum = 2;
@@ -119,7 +119,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     const auto meta = meta_arr_[0];
     return !meta.deleted ? usage_ - meta.key_len  // only the highest will be removed
-                         : usage_ - meta.key_len - (kMetaLen + meta.rec_len);
+                         : usage_ - meta.key_len - (kMetaSize + meta.rec_len);
   }
 
   /**
@@ -486,21 +486,21 @@ class NodeHeader : public PageHeader<Key, Comp>
       const Verifier& verify = nullptr)
   {
     ReserveHighKey();
-    const auto max_usage = static_cast<size_t>((offset_ - kHeaderLen) * fill_factor);
+    const auto max_usage = static_cast<size_t>((offset_ - kHeaderSize) * fill_factor);
     for (; iter < iter_end; ++iter) {
       if constexpr (!std::is_null_pointer_v<Verifier>) {
         verify(iter);
       }
       const auto [key, payload, key_len, pay_len] = ParseEntry(*iter);
       const auto rec_len = key_len + pay_len;
-      if (rec_num_ >= kMinBulkRecNum && usage_ + kMetaLen + rec_len > max_usage) break;
+      if (rec_num_ >= kMinBulkRecNum && usage_ + kMetaSize + rec_len > max_usage) break;
 
       offset_ -= rec_len;
       StoreKey(ShiftAddr(this, offset_), key, key_len);
       std::memcpy(ShiftAddr(this, offset_ + key_len), GetSrcAddr(payload), pay_len);
       meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
       ++live_num_;
-      usage_ += kMetaLen + rec_len;
+      usage_ += kMetaSize + rec_len;
     }
   }
 
@@ -584,7 +584,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   static constexpr size_t kPtrLen = sizeof(PageID);
 
   /// @brief The length of record metadata.
-  static constexpr size_t kMetaLen = sizeof(Metadata);
+  static constexpr size_t kMetaSize = sizeof(Metadata);
 
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};
@@ -609,7 +609,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       , offset_{static_cast<uint32_t>(page_size)}
       , leftmost_{static_cast<uint32_t>(leftmost)}
   {
-    static_assert(sizeof(NodeHeader) == kHeaderLen);
+    static_assert(sizeof(NodeHeader) == kHeaderSize);
   }
 
   /*##########################################################################*
@@ -736,7 +736,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     std::memcpy(ShiftAddr(this, offset_ + key_len), static_cast<const void*>(&payload), sizeof(T));
     meta_arr_[rec_num_++] = Metadata{offset_, key_len, rec_len};
     ++live_num_;
-    usage_ += kMetaLen + rec_len;
+    usage_ += kMetaSize + rec_len;
   }
 
   /*##########################################################################*
@@ -806,7 +806,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     const auto rec_len = meta.rec_len;
     NodeHeader* dest = node;
-    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderLen) / 2) {
+    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderSize) / 2) {
       // switch to the split-right node
       node = r_node;
       r_node = nullptr;
@@ -819,7 +819,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     dest->meta_arr_[dest->rec_num_++] =
         Metadata{static_cast<bool>(meta.deleted), dest->offset_, meta.key_len, rec_len};
     dest->live_num_ += static_cast<uint64_t>(!meta.deleted);
-    dest->usage_ += kMetaLen + rec_len;
+    dest->usage_ += kMetaSize + rec_len;
   }
 };
 

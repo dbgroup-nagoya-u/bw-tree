@@ -84,8 +84,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Public constants
    *##########################################################################*/
 
-  /// @brief Header length in bytes.
-  static constexpr size_t kHeaderLen =
+  /// @brief The size of headers in bytes.
+  static constexpr size_t kHeaderSize =
       sizeof(Header) + 2 * sizeof(Metadata) + sizeof(std::atomic_uint64_t);
 
   /*##########################################################################*
@@ -110,11 +110,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const void* payload,
       const size_t pay_len) noexcept
       : Header{kLeafLevel, delta_type}
-      , meta_{kHeaderLen, key_len, key_len + pay_len}
+      , meta_{kHeaderSize, key_len, key_len + pay_len}
   {
-    static_assert(sizeof(DeltaRecord) == kHeaderLen);
-    StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
-    std::memcpy(ShiftAddr(this, kHeaderLen + key_len), payload, pay_len);
+    static_assert(sizeof(DeltaRecord) == kHeaderSize);
+    StoreKey(ShiftAddr(this, kHeaderSize), key, key_len);
+    std::memcpy(ShiftAddr(this, kHeaderSize + key_len), payload, pay_len);
   }
 
   /**
@@ -128,9 +128,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Key& key,
       const size_t key_len) noexcept
       : Header{kLeafLevel, kDelete}
-      , meta_{kHeaderLen, key_len, key_len}
+      , meta_{kHeaderSize, key_len, key_len}
   {
-    StoreKey(ShiftAddr(this, kHeaderLen), key, key_len);
+    StoreKey(ShiftAddr(this, kHeaderSize), key, key_len);
   }
 
   /*##########################################################################*
@@ -152,7 +152,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const PageID pid) noexcept
       : Header{r_node->GetLevel() + static_cast<size_t>(d_type != kMerge), d_type}
   {
-    SetIndexEntry(kHeaderLen, r_node, pid);
+    SetIndexEntry(kHeaderSize, r_node, pid);
   }
 
   /**
@@ -179,9 +179,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const uint64_t merge_id) noexcept
       : Header{removed_node->GetLevel() + 1, kDelete}
   {
-    std::memcpy(ShiftAddr(this, kHeaderLen), &removed_pid, kPtrLen);
-    std::memcpy(ShiftAddr(this, kHeaderLen + kPtrLen), &merge_id, kPtrLen);
-    SetIndexEntry(kHeaderLen + kSMOInfoLen, removed_node, merged_pid);
+    std::memcpy(ShiftAddr(this, kHeaderSize), &removed_pid, kPtrLen);
+    std::memcpy(ShiftAddr(this, kHeaderSize + kPtrLen), &merge_id, kPtrLen);
+    SetIndexEntry(kHeaderSize + kSMOInfoLen, removed_node, merged_pid);
   }
 
   /**
@@ -199,11 +199,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const PageID l_pid,
       const uint64_t merge_id) noexcept
       : Header{level, kRemoveNode}
-      , meta_{kHeaderLen, 0, kPtrLen}
+      , meta_{kHeaderSize, 0, kPtrLen}
   {
-    std::memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
+    std::memcpy(ShiftAddr(this, kHeaderSize), &l_pid, kPtrLen);
     const auto state = merge_id << kMergeIDShift;
-    std::memcpy(ShiftAddr(this, kHeaderLen + kPtrLen), &state, kPtrLen);
+    std::memcpy(ShiftAddr(this, kHeaderSize + kPtrLen), &state, kPtrLen);
   }
 
   /**
@@ -219,9 +219,9 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const size_t level,
       const PageID l_pid) noexcept
       : Header{level, d_type}
-      , meta_{kHeaderLen, 0, kPtrLen}
+      , meta_{kHeaderSize, 0, kPtrLen}
   {
-    std::memcpy(ShiftAddr(this, kHeaderLen), &l_pid, kPtrLen);
+    std::memcpy(ShiftAddr(this, kHeaderSize), &l_pid, kPtrLen);
   }
 
   /**
@@ -266,7 +266,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const size_t pay_len) noexcept  //
       -> size_t
   {
-    return kHeaderLen + key_len + pay_len;
+    return kHeaderSize + key_len + pay_len;
   }
 
   /**
@@ -280,7 +280,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const Node* node) noexcept  //
       -> size_t
   {
-    return kHeaderLen + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
+    return kHeaderSize + node->GetLowKeyLen() + kPtrLen + node->GetHighKeyLen();
   }
 
   /**
@@ -304,7 +304,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetRemoveNodeSize() noexcept  //
       -> size_t
   {
-    return kHeaderLen + kSMOInfoLen;
+    return kHeaderSize + kSMOInfoLen;
   }
 
   /**
@@ -315,7 +315,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetDeltaSize() noexcept  //
       -> size_t
   {
-    return kHeaderLen + kPtrLen;
+    return kHeaderSize + kPtrLen;
   }
 
   /**
@@ -330,8 +330,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   {
     constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
     constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
-    constexpr auto kLeafLen = kHeaderLen + kKeyLen + kPayLen;
-    constexpr auto kIndexLen = kHeaderLen + 2 * kKeyLen + kPtrLen + kSMOInfoLen;
+    constexpr auto kLeafLen = kHeaderSize + kKeyLen + kPayLen;
+    constexpr auto kIndexLen = kHeaderSize + 2 * kKeyLen + kPtrLen + kSMOInfoLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
   }
 
@@ -379,7 +379,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   {
     const auto info_len = (IsIndexDelete() || delta_type_ == kRemoveNode) ? kSMOInfoLen : 0;
     const auto rec_len = (delta_type_ == kRemoveNode) ? 0 : meta_.rec_len;
-    return kHeaderLen + info_len + rec_len + high_meta_.key_len;
+    return kHeaderSize + info_len + rec_len + high_meta_.key_len;
   }
 
   /**
@@ -482,7 +482,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     assert(IsIndexDelete());
 
     PageID pid{};
-    std::memcpy(&pid, ShiftAddr(this, kHeaderLen), kPtrLen);
+    std::memcpy(&pid, ShiftAddr(this, kHeaderSize), kPtrLen);
     return pid;
   }
 
@@ -499,7 +499,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
     assert(IsIndexDelete());
     uint64_t merge_id{};
-    std::memcpy(&merge_id, ShiftAddr(this, kHeaderLen + kPtrLen), kPtrLen);
+    std::memcpy(&merge_id, ShiftAddr(this, kHeaderSize + kPtrLen), kPtrLen);
     return merge_id;
   }
 
@@ -885,7 +885,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       -> std::atomic_ref<uint64_t>
   {
     assert(delta_type_ == kRemoveNode);
-    auto* addr = const_cast<void*>(ShiftAddr(this, kHeaderLen + kPtrLen));
+    auto* addr = const_cast<void*>(ShiftAddr(this, kHeaderSize + kPtrLen));
     return std::atomic_ref<uint64_t>{*static_cast<uint64_t*>(addr)};
   }
 
@@ -952,7 +952,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    *##########################################################################*/
 
   // the states of merge-operations must be aligned for atomic operations.
-  static_assert((kHeaderLen + kPtrLen) % std::atomic_ref<uint64_t>::required_alignment == 0);
+  static_assert((kHeaderSize + kPtrLen) % std::atomic_ref<uint64_t>::required_alignment == 0);
 
   /*##########################################################################*
    * Internal member variables
