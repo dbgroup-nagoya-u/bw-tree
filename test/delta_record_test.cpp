@@ -14,348 +14,325 @@
  * limitations under the License.
  */
 
+// the corresponding header
+#include "dbgroup/index/bw_tree/component/delta_record.hpp"
+
 // C++ standard libraries
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <memory>
 #include <random>
 #include <vector>
 
-// external sources
-#include "external/index-fixtures/common.hpp"
-#include "gtest/gtest.h"
+// external libraries
+#include <gtest/gtest.h>
+
+// our libraries
+#include <dbgroup/index_fixtures/utility.hpp>
 
 // local sources
-#include "bw_tree/component/fixlen/delta_record.hpp"
-#include "bw_tree/component/varlen/delta_record.hpp"
-
-namespace dbgroup::index::bw_tree
-{
-/**
- * @brief Use CString as variable-length data in tests.
- *
- */
-template <>
-constexpr auto
-IsVarLenData<char *>()  //
-    -> bool
-{
-  return true;
-}
-
-}  // namespace dbgroup::index::bw_tree
+#include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component::test
 {
-/*######################################################################################
- * Classes for templated testing
- *####################################################################################*/
+/*############################################################################*
+ * Global constants
+ *############################################################################*/
 
-template <template <class K, class C> class DeltaType, class KeyType, class PayloadType>
+/// @brief The number of records that fills a sorting array.
+constexpr size_t kFullNum = kMaxDeltaRecordNum;
+
+/// @brief The half number of records in a sorting array.
+constexpr size_t kHalfNum = kFullNum / 2;
+
+/*############################################################################*
+ * Fixture class definition
+ *############################################################################*/
+
+template <class KeyType, class PayloadType>
 struct Target {
   using Key = KeyType;
   using Payload = PayloadType;
-  using Delta = DeltaType<typename Key::Data, typename Key::Comp>;
-
-  static constexpr bool kUseVarLen =
-      std::is_same_v<Delta, varlen::DeltaRecord<typename Key::Data, typename Key::Comp>>;
 };
-
-/*######################################################################################
- * Fixture class definition
- *####################################################################################*/
 
 template <class Target>
 class DeltaRecordFixture : public testing::Test
 {
-  /*####################################################################################
+  /*##########################################################################*
    * Type aliases
-   *##################################################################################*/
+   *##########################################################################*/
 
   // extract key-payload types
   using Key = typename Target::Key::Data;
   using Payload = typename Target::Payload::Data;
   using KeyComp = typename Target::Key::Comp;
-  using PayComp = typename Target::Payload::Comp;
 
   // define type aliases for simplicity
-  using Delta_t = typename Target::Delta;
-  using Record = typename Delta_t::Record;
-  using KeyWOPtr = std::remove_pointer_t<Key>;
+  using Delta = DeltaRecord<Key, KeyComp>;
+  using Record = typename Delta::Record;
+  using Records = std::array<Record, kMaxDeltaRecordNum>;
+
+  /**
+   * @brief A deleter for pages allocated by `AllocPage`.
+   */
+  struct PageDeleter {
+    /*########################################################################*
+     * Public APIs
+     *########################################################################*/
+
+    void
+    operator()(  //
+        Delta* page) const
+    {
+      ::operator delete(page);
+    }
+  };
+
+  using DeltaPtr = std::unique_ptr<Delta, PageDeleter>;
 
  protected:
-  /*####################################################################################
+  /*##########################################################################*
    * Internal constants
-   *##################################################################################*/
+   *##########################################################################*/
 
-  static constexpr bool kUseVarLen = Target::kUseVarLen;
-  static constexpr size_t kKeyNumForTest = 64;
   static constexpr size_t kRandomSeed = DBGROUP_TEST_RANDOM_SEED;
 
-  /*####################################################################################
+  /*##########################################################################*
    * Setup/Teardown
-   *##################################################################################*/
+   *##########################################################################*/
 
   void
   SetUp() override
   {
-    keys_ = ::dbgroup::index::test::PrepareTestData<Key>(kKeyNumForTest);
-    payloads_ = ::dbgroup::index::test::PrepareTestData<Payload>(kKeyNumForTest);
+    keys_ = ::dbgroup::index::test::PrepareTestData<Key>(kFullNum);
+    payloads_ = ::dbgroup::index::test::PrepareTestData<Payload>(kFullNum);
+    for (size_t i = 0; i + 1 < kFullNum; ++i) {
+      ASSERT_TRUE(KeyComp{}(keys_[i], keys_[i + 1]));  // keys must be sorted
+    }
   }
 
   void
   TearDown() override
   {
+    deltas_.clear();
     ::dbgroup::index::test::ReleaseTestData(keys_);
     ::dbgroup::index::test::ReleaseTestData(payloads_);
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Utilities for testing
-   *##################################################################################*/
+   *##########################################################################*/
 
-  static auto
-  GetPage()  //
-      -> void *
-  {
-    return ::operator new(Delta_t::template GetMaxDeltaSize<Payload>());
-  }
-
-  static auto
-  CreateLeafInsertModifyDelta(  //
+  /**
+   * @brief Create a leaf delta record and keep it until the end of a test.
+   *
+   * @param type The type of a delta record.
+   * @param id The ID of a key/payload.
+   * @return The address of the created delta record.
+   */
+  auto
+  CreateDelta(  //
       const DeltaType type,
-      const Key &key,
-      const Payload &payload)  //
-      -> std::unique_ptr<Delta_t>
+      const size_t id)  //
+      -> const Delta*
   {
+    const auto& key = keys_[id];
     const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto *raw_p = new (GetPage()) Delta_t{type, key, key_len, payload};
-    return std::unique_ptr<Delta_t>{raw_p};
+    auto* page = ::operator new(Delta::template GetMaxDeltaSize<Payload>());
+    auto* delta = (type == kDelete)
+                      ? new (page) Delta{key, key_len}
+                      : new (page) Delta{type, key, key_len, &payloads_[id], sizeof(Payload)};
+    deltas_.emplace_back(delta);
+    return delta;
   }
 
-  static auto
-  CreateLeafDeleteDelta(const Key &key)  //
-      -> std::unique_ptr<Delta_t>
+  /**
+   * @brief Add delta records with given key IDs into a sorting array.
+   *
+   * @param ids The IDs of keys to be added in this order.
+   * @param type The type of delta records.
+   * @return The created delta records for each key ID.
+   */
+  auto
+  AddDeltas(  //
+      const std::vector<size_t>& ids,
+      const DeltaType type = kInsert)  //
+      -> std::vector<const Delta*>
   {
-    const auto key_len = ::dbgroup::index::test::GetLength(key);
-    auto *raw_p = new (GetPage()) Delta_t{key, key_len};
-
-    return std::unique_ptr<Delta_t>{raw_p};
-  }
-
-  static auto
-  CreateSplitMergeDelta(  //
-      const DeltaType type,
-      const std::unique_ptr<Delta_t> &dummy_d,
-      const PageID dummy_pid)  //
-      -> std::unique_ptr<Delta_t>
-  {
-    auto *raw_p = new (GetPage()) Delta_t{type, dummy_d.get(), dummy_pid};
-    return std::unique_ptr<Delta_t>{raw_p};
-  }
-
-  static void
-  CheckLowKey(  //
-      const std::unique_ptr<Delta_t> &delta,
-      const Key &key)
-  {
-    EXPECT_TRUE(delta->HasSameKey(key));
-    EXPECT_TRUE(::dbgroup::index::test::IsEqual<KeyComp>(key, delta->GetKey()));
-  }
-
-  static auto
-  CreateTempRecords()
-  {
-    thread_local std::array<Record, kMaxDeltaRecordNum> arr{};
-
-    if constexpr (IsVarLenData<Key>()) {
-      thread_local std::unique_ptr<KeyWOPtr, std::function<void(void *)>>  //
-          page{::dbgroup::memory::Allocate<KeyWOPtr>(kMaxVarDataSize * kMaxDeltaRecordNum),
-               ::dbgroup::memory::Release<KeyWOPtr>};
-
-      const auto *top_addr = page.get();
-      for (size_t i = 0; i < kMaxDeltaRecordNum; ++i) {
-        arr[i].key = reinterpret_cast<Key>(ShiftAddr(top_addr, i * kMaxVarDataSize));
+    std::vector<const Delta*> created(kFullNum, nullptr);
+    for (const auto id : ids) {
+      const auto* delta = CreateDelta(type, id);
+      delta->AddByInsertionSortTo(records_, count_);
+      if (!created[id]) {
+        created[id] = delta;
       }
     }
-
-    return arr;
+    return created;
   }
 
-  /*####################################################################################
-   * Functions for verification
-   *##################################################################################*/
-
-  void
-  VerifyLeafInsertModifyConstructor(const DeltaType type)
+  /**
+   * @param begin The first ID.
+   * @param end The ID following the last one.
+   * @return The sequence of IDs in [begin, end).
+   */
+  [[nodiscard]]
+  static auto
+  CreateIDs(  //
+      const size_t begin,
+      const size_t end)  //
+      -> std::vector<size_t>
   {
-    const auto &key = keys_[0];
-    const auto &payload = payloads_[0];
-    const auto &delta = CreateLeafInsertModifyDelta(type, key, payload);
-    const auto &act_pay = delta->template GetPayload<Payload>();
-
-    EXPECT_TRUE(delta->IsLeaf());
-    EXPECT_EQ(type, delta->GetDeltaType());
-    EXPECT_EQ(nullptr, delta->GetNext());
-    EXPECT_TRUE(::dbgroup::index::test::IsEqual<PayComp>(payload, act_pay));
-
-    CheckLowKey(delta, key);
-  }
-
-  void
-  VerifyLeafDeleteConstructor()
-  {
-    const auto &key = keys_[0];
-    const auto &delta = CreateLeafDeleteDelta(key);
-
-    EXPECT_TRUE(delta->IsLeaf());
-    EXPECT_EQ(kDelete, delta->GetDeltaType());
-    EXPECT_EQ(nullptr, delta->GetNext());
-
-    CheckLowKey(delta, key);
-  }
-
-  void
-  VerifySplitMergeConstructor(const DeltaType type)
-  {
-    const auto &key = keys_[0];
-    const auto &payload = payloads_[0];
-    const auto &dummy_d = CreateLeafInsertModifyDelta(kInsert, key, payload);
-
-    const PageID dummy_pid = kNullPtr;
-    const auto &delta = CreateSplitMergeDelta(type, dummy_d, dummy_pid);
-
-    EXPECT_TRUE(delta->IsLeaf());
-    EXPECT_EQ(type, delta->GetDeltaType());
-    EXPECT_EQ(nullptr, delta->GetNext());
-    EXPECT_EQ(dummy_pid, delta->template GetPayload<PageID>());
-
-    CheckLowKey(delta, key);
-  }
-
-  void
-  VerifyRemoveNodeConstructor()
-  {
-    std::unique_ptr<Delta_t> delta{new (GetPage()) Delta_t{true}};
-
-    EXPECT_TRUE(delta->IsLeaf());
-    EXPECT_EQ(kRemoveNode, delta->GetDeltaType());
-    EXPECT_EQ(nullptr, delta->GetNext());
-  }
-
-  void
-  VerifyAddByInsertionSortTo()
-  {
-    constexpr auto kHalfDeltaNum = kMaxDeltaRecordNum / 2;
-
     std::vector<size_t> ids{};
-    std::vector<std::unique_ptr<Delta_t>> entities{};
-    std::mt19937_64 rand{kRandomSeed};
-    auto &&records = CreateTempRecords();
-
-    for (size_t i = 0; i < kHalfDeltaNum; ++i) {
+    for (size_t i = begin; i < end; ++i) {
       ids.emplace_back(i);
     }
-    std::shuffle(ids.begin(), ids.end(), rand);
+    return ids;
+  }
 
-    size_t count = 0;
-    for (const auto &id : ids) {
-      auto &&delta = CreateLeafInsertModifyDelta(kDelete, keys_[id], payloads_[id]);
-      delta->AddByInsertionSortTo(records, count);
-      entities.emplace_back(std::move(delta));
-    }
-    for (const auto &id : ids) {
-      auto &&delta = CreateLeafInsertModifyDelta(kInsert, keys_[id], payloads_[id]);
-      delta->AddByInsertionSortTo(records, count);
-      entities.emplace_back(std::move(delta));
-    }
+  /*##########################################################################*
+   * Functions for verification
+   *##########################################################################*/
 
-    ASSERT_EQ(kHalfDeltaNum, count);
-    for (size_t i = 0; i < kHalfDeltaNum - 1; ++i) {
-      EXPECT_TRUE(KeyComp{}(records.at(i).key, records.at(i + 1).key));
+  /**
+   * @brief Check that the sorting array has the expected records.
+   *
+   * @param exp_ids The expected key IDs in ascending order.
+   * @param exp_deltas The expected delta records for each key ID.
+   */
+  void
+  VerifyRecords(  //
+      const std::vector<size_t>& exp_ids,
+      const std::vector<const Delta*>& exp_deltas)
+  {
+    ASSERT_EQ(exp_ids.size(), count_);
+    for (size_t i = 0; i < count_; ++i) {
+      const auto id = exp_ids[i];
+      EXPECT_TRUE(::dbgroup::index::IsEqual<KeyComp>(keys_[id], records_[i].key));
+      EXPECT_EQ(exp_deltas[id], records_[i].ptr);
     }
   }
 
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
-  /// actual keys
+  /// @brief Actual keys.
   std::vector<Key> keys_{};
 
-  /// actual payloads
+  /// @brief Actual payloads.
   std::vector<Payload> payloads_{};
+
+  /// @brief Delta records referred by sorted records.
+  std::vector<DeltaPtr> deltas_{};
+
+  /// @brief An array for sorting records.
+  Records records_{};
+
+  /// @brief The number of sorted records.
+  size_t count_{};
 };
 
-/*######################################################################################
+/*############################################################################*
  * Preparation for typed testing
- *####################################################################################*/
+ *############################################################################*/
 
 using UInt8 = ::dbgroup::index::test::UInt8;
 using UInt4 = ::dbgroup::index::test::UInt4;
-using Int8 = ::dbgroup::index::test::Int8;
 using Var = ::dbgroup::index::test::Var;
 using Ptr = ::dbgroup::index::test::Ptr;
-using Original = ::dbgroup::index::test::Original;
 
-template <class K, class C>
-using VarLenRecord = varlen::DeltaRecord<K, C>;
-
-template <class K, class C>
-using FixLenRecord = fixlen::DeltaRecord<K, C>;
-
-using TestTargets = ::testing::Types<          //
-    Target<VarLenRecord, UInt8, UInt8>,        // fixed-length keys
-    Target<VarLenRecord, UInt4, UInt8>,        // small keys
-    Target<VarLenRecord, UInt8, UInt4>,        // small payloads
-    Target<VarLenRecord, UInt4, UInt4>,        // small keys/payloads
-    Target<VarLenRecord, Var, UInt8>,          // variable-length keys
-    Target<VarLenRecord, Ptr, Ptr>,            // pointer key/payload
-    Target<VarLenRecord, Original, Original>,  // original type key/payload
-    Target<FixLenRecord, UInt8, UInt8>,        // fixed-length keys
-    Target<FixLenRecord, UInt4, UInt8>,        // small keys
-    Target<FixLenRecord, UInt8, UInt4>,        // small payloads
-    Target<FixLenRecord, UInt4, UInt4>,        // small keys/payloads
-    Target<FixLenRecord, Ptr, Ptr>,            // pointer key/payload
-    Target<FixLenRecord, Original, Original>   // original type key/payload
+using TestTargets = ::testing::Types<  //
+    Target<UInt8, UInt8>,              // fixed-length keys
+    Target<UInt4, UInt8>,              // small keys
+    Target<UInt8, UInt4>,              // small payloads
+    Target<UInt4, UInt4>,              // small keys/payloads
+    Target<Var, UInt8>,                // variable-length keys
+    Target<Ptr, Ptr>                   // pointer key/payload
     >;
 TYPED_TEST_SUITE(DeltaRecordFixture, TestTargets);
 
-/*######################################################################################
+/*############################################################################*
  * Unit test definitions
- *####################################################################################*/
+ *############################################################################*/
 
-/*--------------------------------------------------------------------------------------
- * Constructor tests
- *------------------------------------------------------------------------------------*/
-
-TYPED_TEST(DeltaRecordFixture, ConstructedLeafInsertModifyDeltasHaveExpectedValues)
+TYPED_TEST(DeltaRecordFixture, AddToEmptyArrayStoresOneRecord)
 {
-  TestFixture::VerifyLeafInsertModifyConstructor(kInsert);
-  TestFixture::VerifyLeafInsertModifyConstructor(kModify);
+  const std::vector<size_t> ids{kHalfNum};
+  const auto deltas = TestFixture::AddDeltas(ids);
+
+  TestFixture::VerifyRecords(ids, deltas);
 }
 
-TYPED_TEST(DeltaRecordFixture, ConstructedLeafDeleteDeltasHaveExpectedValues)
+TYPED_TEST(DeltaRecordFixture, AddInAscendingOrderFillsArray)
 {
-  TestFixture::VerifyLeafDeleteConstructor();
+  const auto ids = TestFixture::CreateIDs(0, kFullNum);
+  const auto deltas = TestFixture::AddDeltas(ids);
+
+  TestFixture::VerifyRecords(ids, deltas);
 }
 
-TYPED_TEST(DeltaRecordFixture, ConstructedSplitMergeDeltasHaveExpectedValues)
+TYPED_TEST(DeltaRecordFixture, AddInDescendingOrderFillsArray)
 {
-  TestFixture::VerifySplitMergeConstructor(kMerge);
+  auto ids = TestFixture::CreateIDs(0, kFullNum);
+  std::reverse(ids.begin(), ids.end());
+  const auto deltas = TestFixture::AddDeltas(ids);
+
+  TestFixture::VerifyRecords(TestFixture::CreateIDs(0, kFullNum), deltas);
 }
 
-TYPED_TEST(DeltaRecordFixture, ConstructedRemoveNodeDeltasHaveExpectedValues)
+TYPED_TEST(DeltaRecordFixture, AddInRandomOrderFillsArray)
 {
-  TestFixture::VerifyRemoveNodeConstructor();
+  auto ids = TestFixture::CreateIDs(0, kFullNum);
+  std::mt19937_64 rand{TestFixture::kRandomSeed};
+  std::shuffle(ids.begin(), ids.end(), rand);
+  const auto deltas = TestFixture::AddDeltas(ids);
+
+  TestFixture::VerifyRecords(TestFixture::CreateIDs(0, kFullNum), deltas);
 }
 
-/*--------------------------------------------------------------------------------------
- * Utility tests
- *------------------------------------------------------------------------------------*/
-
-TYPED_TEST(DeltaRecordFixture, InsertionSortOrderGivenRecordsAndRemoveDuplication)
+TYPED_TEST(DeltaRecordFixture, AddLowestKeyToAlmostFullArrayShiftsAllRecords)
 {
-  TestFixture::VerifyAddByInsertionSortTo();
+  auto deltas = TestFixture::AddDeltas(TestFixture::CreateIDs(1, kFullNum));
+  deltas[0] = TestFixture::AddDeltas({0})[0];
+
+  TestFixture::VerifyRecords(TestFixture::CreateIDs(0, kFullNum), deltas);
+}
+
+TYPED_TEST(DeltaRecordFixture, AddHighestKeyToAlmostFullArrayAppendsRecord)
+{
+  auto deltas = TestFixture::AddDeltas(TestFixture::CreateIDs(0, kFullNum - 1));
+  deltas[kFullNum - 1] = TestFixture::AddDeltas({kFullNum - 1})[kFullNum - 1];
+
+  TestFixture::VerifyRecords(TestFixture::CreateIDs(0, kFullNum), deltas);
+}
+
+TYPED_TEST(DeltaRecordFixture, AddDuplicateKeysKeepsFirstAddedRecords)
+{
+  auto ids = TestFixture::CreateIDs(0, kHalfNum);
+  std::mt19937_64 rand{TestFixture::kRandomSeed};
+  std::shuffle(ids.begin(), ids.end(), rand);
+
+  // the first (i.e., latest) records must survive regardless of delta types
+  const auto deltas = TestFixture::AddDeltas(ids, kDelete);
+  std::shuffle(ids.begin(), ids.end(), rand);
+  TestFixture::AddDeltas(ids, kInsert);
+  std::shuffle(ids.begin(), ids.end(), rand);
+  TestFixture::AddDeltas(ids, kModify);
+
+  TestFixture::VerifyRecords(TestFixture::CreateIDs(0, kHalfNum), deltas);
+}
+
+TYPED_TEST(DeltaRecordFixture, AddDuplicateKeysToFullArrayIgnoresThem)
+{
+  const auto ids = TestFixture::CreateIDs(0, kFullNum);
+  const auto deltas = TestFixture::AddDeltas(ids, kInsert);
+
+  // duplicate keys at the lowest, middle, and highest positions
+  TestFixture::AddDeltas({0, kHalfNum, kFullNum - 1}, kDelete);
+
+  TestFixture::VerifyRecords(ids, deltas);
 }
 
 }  // namespace dbgroup::index::bw_tree::component::test

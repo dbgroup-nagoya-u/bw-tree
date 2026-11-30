@@ -4,6 +4,9 @@ Checks: '
 clang-diagnostic-*,
 bugprone-*,
 -bugprone-branch-clone,
+-bugprone-easily-swappable-parameters,
+-bugprone-infinite-loop,
+-bugprone-multi-level-implicit-pointer-conversion,
 -bugprone-sizeof-expression,
 cert-*,
 -cert-err58-cpp,
@@ -11,6 +14,10 @@ cert-*,
 -cert-msc51-cpp,
 cppcoreguidelines-*,
 -cppcoreguidelines-avoid-c-arrays,
+-cppcoreguidelines-avoid-do-while,
+-cppcoreguidelines-avoid-goto,
+-cppcoreguidelines-avoid-non-const-global-variables,
+-cppcoreguidelines-init-variables,
 -cppcoreguidelines-no-malloc,
 -cppcoreguidelines-non-private-member-variables-in-classes,
 -cppcoreguidelines-owning-memory,
@@ -18,29 +25,39 @@ cppcoreguidelines-*,
 -cppcoreguidelines-pro-bounds-constant-array-index,
 -cppcoreguidelines-pro-bounds-pointer-arithmetic,
 -cppcoreguidelines-pro-type-const-cast,
+-cppcoreguidelines-pro-type-member-init,
 -cppcoreguidelines-pro-type-reinterpret-cast,
 concurrency-*,
 google-*,
 -google-runtime-references,
 hicpp-*,
 -hicpp-avoid-c-arrays,
+-hicpp-avoid-goto,
 -hicpp-braces-around-statements,
+-hicpp-member-init,
 -hicpp-no-array-decay,
 -hicpp-no-malloc,
 llvm-*,
 -llvm-header-guard,
 misc-*,
+-misc-no-recursion,
 -misc-non-private-member-variables-in-classes,
+-misc-unused-parameters,
 modernize-*,
 -modernize-avoid-c-arrays,
 -modernize-loop-convert,
--modernize-use-trailing-return-type,
 readability-*,
+-readability-avoid-nested-conditional-operator,
 -readability-braces-around-statements,
-performance-*,'
+-readability-function-cognitive-complexity,
+-readability-identifier-length,
+-readability-implicit-bool-conversion,
+-readability-redundant-member-init,
+performance-*,
+-performance-enum-size,
+-performance-no-int-to-ptr,'
 WarningsAsErrors: ''
-HeaderFilterRegex: '(include|src|test)/.*\.hpp$'
-AnalyzeTemporaryDtors: false
+HeaderFilterRegex: '.*include/.*'
 FormatStyle:     none
 CheckOptions:
   - key:             readability-identifier-naming.ClassCase
@@ -55,7 +72,9 @@ CheckOptions:
     value:           CamelCase
   - key:             readability-identifier-naming.MemberCase
     value:           lower_case
-  - key:             readability-identifier-naming.MemberSuffix
+  - key:             readability-identifier-naming.PrivateMemberSuffix
+    value:           _
+  - key:             readability-identifier-naming.ProtectedMemberSuffix
     value:           _
   - key:             readability-identifier-naming.ParameterCase
     value:           lower_case
@@ -64,6 +83,8 @@ CheckOptions:
   - key:             readability-identifier-naming.UnionCase
     value:           CamelCase
   - key:             readability-identifier-naming.VariableCase
+    value:           lower_case
+  - key:             readability-identifier-naming.StaticVariableCase
     value:           lower_case
   - key:             cert-dcl16-c.NewSuffixes
     value:           'L;LL;LU;LLU'

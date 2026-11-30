@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION "3.8")
+cmake_minimum_required(VERSION "3.11")
 
 # decline in-source build
 if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
@@ -8,68 +8,84 @@ endif()
 # project information
 project(
   bw_tree
-  VERSION "0.1.0"
+  VERSION "0.2.0"
   DESCRIPTION "An open-source Bw-tree library."
   LANGUAGES "CXX"
 )
 
-# check SSE support for spinlock hints
-include(CheckIncludeFileCXX)
-CHECK_INCLUDE_FILE_CXX("xmmintrin.h" BW_TREE_HAS_SPINLOCK_HINT)
-
-#--------------------------------------------------------------------------------------#
-# Bw-tree's configurations
-#--------------------------------------------------------------------------------------#
-
-set(BW_TREE_PAGE_SIZE "1024" CACHE STRING "Page size in bytes.")
-set(BW_TREE_DELTA_RECORD_NUM_THRESHOLD "(2 * Log2(kPageSize / 256))" CACHE STRING "Invoking consolidation if the number of delta records exceeds this threshold.")
-set(BW_TREE_MAX_DELTA_RECORD_NUM "64" CACHE STRING "Waiting for other threads if the number of delta records exceeds this threshold.")
-set(BW_TREE_MIN_NODE_SIZE "(kPageSize / 16)" CACHE STRING "Invoking a merge-operation if the size of a node becomes lower than this threshold.")
-set(BW_TREE_MAX_VARIABLE_DATA_SIZE "128" CACHE STRING "The expected maximum size of a variable-length data.")
-set(BW_TREE_RETRY_THRESHOLD "10" CACHE STRING "The maximum number of retries for preventing busy loops.")
-set(BW_TREE_SLEEP_TIME "10" CACHE STRING "A sleep time for preventing busy loops [us].")
-
-#--------------------------------------------------------------------------------------#
-# Configure external libraries
-#--------------------------------------------------------------------------------------#
-
-# configure GC
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/memory-manager")
-
-#--------------------------------------------------------------------------------------#
-# Build targets
-#--------------------------------------------------------------------------------------#
-
 if(NOT TARGET dbgroup::${PROJECT_NAME})
+  # enable features
+  include(FetchContent)
+
+  #----------------------------------------------------------------------------#
+  # Build parameters
+  #----------------------------------------------------------------------------#
+
+  set(
+    BW_TREE_MAX_VARLEN_KEY_SIZE
+    "256" CACHE STRING
+    "The expected maximum size of a variable-length key."
+  )
+
+  set(
+    BW_TREE_MAX_VARLEN_PAYLOAD_SIZE
+    "256" CACHE STRING
+    "The expected maximum size of a variable-length payload."
+  )
+
+  #----------------------------------------------------------------------------#
+  # Configurations
+  #----------------------------------------------------------------------------#
+
+  # use multi-threads
+  find_package(Threads)
+
+  # use our C++ utilities
+  FetchContent_Declare(
+    cpp-utility
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
+    GIT_TAG "6988e6ffd8069dc3ab9c2fd1e917646aefe2e454" # v0.21.1
+  )
+  FetchContent_MakeAvailable(cpp-utility)
+
+  # use our local GC
+  FetchContent_Declare(
+    memory-manager
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager"
+    GIT_TAG "a448a50ea17cb9d9324dcf641e1e2ac4ae123604" # v0.8.0
+  )
+  FetchContent_MakeAvailable(memory-manager)
+
+  #----------------------------------------------------------------------------#
+  # Build targets
+  #----------------------------------------------------------------------------#
+
   add_library(${PROJECT_NAME} INTERFACE)
   add_library(dbgroup::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
   target_compile_features(${PROJECT_NAME} INTERFACE
-    "cxx_std_17"
+    "cxx_std_20"
   )
   target_compile_definitions(${PROJECT_NAME} INTERFACE
-    BW_TREE_PAGE_SIZE=${BW_TREE_PAGE_SIZE}
-    BW_TREE_DELTA_RECORD_NUM_THRESHOLD=${BW_TREE_DELTA_RECORD_NUM_THRESHOLD}
-    BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
-    BW_TREE_MIN_NODE_SIZE=${BW_TREE_MIN_NODE_SIZE}
-    BW_TREE_MAX_VARIABLE_DATA_SIZE=${BW_TREE_MAX_VARIABLE_DATA_SIZE}
-    BW_TREE_RETRY_THRESHOLD=${BW_TREE_RETRY_THRESHOLD}
-    BW_TREE_SLEEP_TIME=${BW_TREE_SLEEP_TIME}
-    $<$<BOOL:${BW_TREE_HAS_SPINLOCK_HINT}>:BW_TREE_HAS_SPINLOCK_HINT>
+    BW_TREE_MAX_VARLEN_KEY_SIZE=${BW_TREE_MAX_VARLEN_KEY_SIZE}
+    BW_TREE_MAX_VARLEN_PAYLOAD_SIZE=${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}
   )
   target_include_directories(${PROJECT_NAME} INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
   )
   target_link_libraries(${PROJECT_NAME} INTERFACE
+    dbgroup::cpp_utility
     dbgroup::memory_manager
   )
-endif()
 
-#--------------------------------------------------------------------------------------#
-# Build unit tests
-#--------------------------------------------------------------------------------------#
+  #----------------------------------------------------------------------------#
+  # Build unit tests if required
+  #----------------------------------------------------------------------------#
 
-option(BW_TREE_BUILD_TESTS "Build unit tests for Bw-tree" OFF)
-if(${BW_TREE_BUILD_TESTS})
-  enable_testing()
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/test")
+  option(BW_TREE_BUILD_TESTS "Building unit tests for this library if ON." OFF)
+  if(${BW_TREE_BUILD_TESTS})
+    # enable CTest
+    enable_testing()
+    # include unit tests
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/test")
+  endif()
 endif()

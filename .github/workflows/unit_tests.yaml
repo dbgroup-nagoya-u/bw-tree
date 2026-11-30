@@ -1,28 +1,26 @@
-name: Ubuntu-20.04
+name: Unit Tests
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
 
 env:
   BUILD_TYPE: Release
-  THREAD_NUM: 2
 
 jobs:
   unit_test:
-    runs-on: ubuntu-20.04
-    timeout-minutes: 20
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 15
     strategy:
       matrix:
-        page-size: [1024, 2048, 4096, 8192]
-    steps:
+        page-size: [512, 32768]
 
-    - name: Clone Repository
-      uses: actions/checkout@v4
-      with:
-        submodules: recursive
+    steps:
+    - name: Clone Main Repository
+      uses: actions/checkout@v7
 
     - name: Create Build Environment
       shell: bash
@@ -31,14 +29,21 @@ jobs:
     - name: Configure CMake
       shell: bash
       working-directory: ${{github.workspace}}/build
-      run: cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DBW_TREE_PAGE_SIZE=${{matrix.page-size}} -DBW_TREE_BUILD_TESTS=ON -DDBGROUP_TEST_THREAD_NUM=${THREAD_NUM}
+      run: >
+        cmake ${GITHUB_WORKSPACE}
+        -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
+        -DBW_TREE_MAX_VARLEN_KEY_SIZE=32
+        -DBW_TREE_MAX_VARLEN_PAYLOAD_SIZE=32
+        -DDBGROUP_TEST_PAGE_SIZE=${{matrix.page-size}}
+        -DBW_TREE_BUILD_TESTS=ON
+        -DDBGROUP_TEST_DISABLE_RECORD_MERGING=OFF
 
     - name: Build
       shell: bash
       working-directory: ${{github.workspace}}/build
-      run: cmake --build . --parallel ${THREAD_NUM} --config ${BUILD_TYPE}
+      run: cmake --build . --parallel --config ${BUILD_TYPE}
 
     - name: Test
       shell: bash
       working-directory: ${{github.workspace}}/build
-      run: ctest -C ${BUILD_TYPE} --rerun-failed --output-on-failure
+      run: ctest -C ${BUILD_TYPE} --output-on-failure

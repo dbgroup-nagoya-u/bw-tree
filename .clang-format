@@ -1,9 +1,25 @@
 BasedOnStyle: Google
 ColumnLimit: 100
-AllowShortEnumsOnASingleLine: false
 AlwaysBreakAfterReturnType: AllDefinitions
 BinPackParameters: false
 BreakBeforeBinaryOperators: NonAssignment
 BreakBeforeBraces: Linux
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
+PackConstructorInitializers: Never
 DerivePointerAlignment: false
-PointerAlignment: Right
+PointerAlignment: Left
+IncludeBlocks: Regroup
+IncludeCategories:
+  # C++ standard libraries (e.g., <atomic>)
+  - Regex: '^<[[:alnum:]_]+>$'
+    Priority: 1
+  # our libraries (e.g., <dbgroup/constants.hpp>)
+  - Regex: '^<dbgroup/'
+    Priority: 3
+  # external libraries (e.g., <gtest/gtest.h>)
+  - Regex: '^<'
+    Priority: 2
+  # local sources (e.g., "dbgroup/index/bw_tree/utility.hpp")
+  - Regex: '^"'
+    Priority: 4

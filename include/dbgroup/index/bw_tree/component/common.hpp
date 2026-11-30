@@ -1,0 +1,338 @@
+/*
+ * Copyright 2021 Database Group, Nagoya University
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#ifndef BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
+#define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
+
+// C++ standard libraries
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <type_traits>
+
+// our libraries
+#include <dbgroup/lock/utility.hpp>
+#include <dbgroup/memory/utility.hpp>
+
+// local sources
+#include "dbgroup/index/bw_tree/utility.hpp"
+
+namespace dbgroup::index::bw_tree::component
+{
+/*############################################################################*
+ * Internal types
+ *############################################################################*/
+
+/// @brief Alias for representing logical page IDs.
+using PageID = uint64_t;
+
+/**
+ * @brief Internal return codes for representing results of delta-chain
+ * traversal.
+ *
+ */
+enum ReturnCode {
+  /// @brief The traversal reaches a base node.
+  kReachBaseNode = 0,
+
+  /// @brief The traversal reaches a merged base node (i.e., the right part of
+  /// a logical node).
+  kReachMergedNode,
+
+  /// @brief A delta record has a target record (or index-entry).
+  kRecordFound,
+
+  /// @brief A target record has been deleted.
+  kRecordNotFound,
+
+  /// @brief A target key is not in this node (i.e., another node has it).
+  kKeyIsInSibling,
+};
+
+/**
+ * @brief A flag for representing the types of delta records.
+ *
+ */
+enum DeltaType : uint16_t {
+  /// @brief Not a delta record (i.e., a base node).
+  kNotDelta = 0,
+
+  /// @brief An insert delta (or an index-entry delta in inner nodes).
+  kInsert,
+
+  /// @brief A modify delta.
+  kModify,
+
+  /// @brief A delete delta (or an index-delete delta in inner nodes).
+  kDelete,
+
+  /// @brief A remove-node delta for a node merged into its left sibling.
+  kRemoveNode,
+
+  /// @brief A merge delta for a node that has merged its right sibling.
+  kMerge,
+
+  /// @brief A reserve-merge delta for a node that is merging its right sibling.
+  kReserveMerge,
+
+  /// @brief An abort-merge delta for cancelling a reserve-merge delta.
+  kAbortMerge,
+};
+
+/**
+ * @brief IDs of thread-local buffers for loading variable-length keys.
+ *
+ * Each ID has its own buffer, and so keys loaded with different IDs do not
+ * overwrite each other.
+ */
+enum KeyBufID : size_t {
+  /// @brief A buffer for the lowest keys of base nodes.
+  kNodeLowKey = 0,
+
+  /// @brief A buffer for the highest keys of base nodes.
+  kNodeHighKey,
+
+  /// @brief A buffer for the record keys of base nodes.
+  kNodeRecKey,
+
+  /// @brief A buffer for comparing keys in base nodes.
+  kNodeCompKey,
+
+  /// @brief A buffer for the record keys of delta records.
+  kDeltaRecKey,
+
+  /// @brief A buffer for comparing keys in delta records.
+  kDeltaCompKey,
+};
+
+/*############################################################################*
+ * Internal constants
+ *############################################################################*/
+
+/// @brief Bits for cache line alignments.
+constexpr size_t kCacheAlign = kCacheLineSize - 1;
+
+/// @brief The null value of `uintptr_t`.
+constexpr uintptr_t kNullPtr = 0;
+
+/*############################################################################*
+ * Internal utility classes
+ *############################################################################*/
+
+/**
+ * @brief A struct for representing GC delta pages.
+ *
+ * @tparam kReuse A flag for reusing pages (only for fixed-length
+ * keys/payloads).
+ */
+template <bool kReuse>
+struct alignas(kCacheLineSize) DeltaPage : public ::dbgroup::memory::DefaultTarget {
+  /// @brief Reuse pages only if delta records have the same layout.
+  static constexpr bool kReusePages = kReuse;
+};
+
+/**
+ * @brief A type function for adding a target class to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam Target A target class to be added.
+ */
+template <class GC, class Target>
+struct AddGCTarget;
+
+/**
+ * @brief A type function for adding a target class to garbage collectors.
+ *
+ * @tparam GCTemplate A class template of garbage collectors (or their builders).
+ * @tparam Targets Target classes of garbage collectors.
+ * @tparam Target A target class to be added.
+ * @note This function does not add `Target` if `Targets` contains it.
+ */
+template <template <class...> class GCTemplate, class... Targets, class Target>
+struct AddGCTarget<GCTemplate<Targets...>, Target> {
+  /// @brief A class of garbage collectors (or their builders) containing `Target`.
+  using type = std::conditional_t<(std::is_same_v<Targets, Target> || ...),
+                                  GCTemplate<Targets...>,
+                                  GCTemplate<Targets..., Target>>;
+};
+
+/**
+ * @brief An alias for adding a target class to garbage collectors.
+ *
+ * @tparam GC A class of garbage collectors (or their builders) with variadic
+ * target classes (e.g., `EpochBasedGC<Targets...>`).
+ * @tparam Target A target class to be added.
+ */
+template <class GC, class Target>
+using AddGCTarget_t = typename AddGCTarget<GC, Target>::type;
+
+/*############################################################################*
+ * Internal utility functions
+ *############################################################################*/
+
+/**
+ * @brief Load a key from a given address.
+ *
+ * @tparam Key A target key class.
+ * @tparam kBufID The ID of a thread-local buffer for variable-length keys.
+ * @param addr The address of a target key.
+ * @param key_len The length of a target key.
+ * @return A loaded key.
+ * @note For variable-length keys, the returned key refers to a thread-local
+ * buffer, so it is valid until this function is called with the same buffer ID.
+ */
+template <class Key, KeyBufID kBufID>
+auto
+LoadKey(  //
+    const void* addr,
+    [[maybe_unused]] const size_t key_len) noexcept  //
+    -> Key
+{
+  if constexpr (IsVarLenData<Key>()) {
+    using KeyWOPtr = std::remove_pointer_t<Key>;
+    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
+    auto* buf = static_cast<void*>(&tls_key);
+    std::memcpy(buf, addr, key_len);
+    return static_cast<Key>(buf);
+  } else {
+    Key key;
+    std::memcpy(static_cast<void*>(&key), addr, sizeof(Key));
+    return key;
+  }
+}
+
+/**
+ * @brief Store a key into a given address.
+ *
+ * @tparam Key A target key class.
+ * @param addr The destination address.
+ * @param key A target key.
+ * @param key_len The length of a target key.
+ */
+template <class Key>
+void
+StoreKey(  //
+    void* addr,
+    const Key& key,
+    const size_t key_len) noexcept
+{
+  if constexpr (IsVarLenData<Key>()) {
+    std::memcpy(addr, key, key_len);
+  } else {
+    std::memcpy(addr, static_cast<const void*>(&key), key_len);
+  }
+}
+
+/**
+ * @brief Create a copy of a given object.
+ *
+ * @tparam T A class of a target object.
+ * @param obj A target object.
+ * @param len The length of a target object (only for variable-length data).
+ * @return A copied object.
+ * @note For variable-length data, the returned copy is allocated in the heap,
+ * so it must be released by callers.
+ */
+template <class T>
+inline auto
+DeepCopy(  //
+    const T& obj,
+    [[maybe_unused]] const size_t len)  //
+    -> T
+{
+  if constexpr (IsVarLenData<T>()) {
+    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(len);
+    std::memcpy(ptr, obj, len);
+    return ptr;
+  } else {
+    return T{obj};
+  }
+}
+
+/*############################################################################*
+ * Internal verifiers
+ *############################################################################*/
+
+/**
+ * @brief Throw `std::invalid_argument` with a given message.
+ *
+ * @param msg An error message.
+ * @throws std::invalid_argument Always.
+ * @note This function is not inlined so that callers keep only comparisons
+ * and branches in their hot paths, which promotes inlining verifiers.
+ */
+[[noreturn]] [[gnu::cold]] [[gnu::noinline]] inline void
+ThrowInvalidArgument(  //
+    const char* msg)
+{
+  throw std::invalid_argument{msg};
+}
+
+/**
+ * @brief Check whether a given key length is valid.
+ *
+ * @tparam Key A target key class.
+ * @param key_len The length of a target key.
+ * @throws std::invalid_argument If the key length is not in [1,
+ * `kMaxVarKeySize`] for variable-length keys or is not `sizeof(Key)` for
+ * fixed-length keys.
+ */
+template <class Key>
+void
+VerifyKeyLength(  //
+    const size_t key_len)
+{
+  if constexpr (IsVarLenData<Key>()) {
+    if (key_len == 0 || key_len > kMaxVarKeySize) [[unlikely]] {
+      ThrowInvalidArgument("The key length must be in [1, kMaxVarKeySize].");
+    }
+  } else {
+    if (key_len != sizeof(Key)) [[unlikely]] {
+      ThrowInvalidArgument("The key length must be equal to sizeof(Key).");
+    }
+  }
+}
+
+/**
+ * @brief Check whether a given payload length is valid.
+ *
+ * @tparam Payload A target payload class.
+ * @param pay_len The length of a target payload.
+ * @throws std::invalid_argument If the payload length is greater than
+ * `kMaxVarPaySize` for variable-length payloads or is not `sizeof(Payload)`
+ * for fixed-length payloads.
+ */
+template <class Payload>
+void
+VerifyPayloadLength(  //
+    const size_t pay_len)
+{
+  if constexpr (IsVarLenData<Payload>()) {
+    if (pay_len > kMaxVarPaySize) [[unlikely]] {
+      ThrowInvalidArgument("The payload length must be in [0, kMaxVarPaySize].");
+    }
+  } else {
+    if (pay_len != sizeof(Payload)) [[unlikely]] {
+      ThrowInvalidArgument("The payload length must be equal to sizeof(Payload).");
+    }
+  }
+}
+
+}  // namespace dbgroup::index::bw_tree::component
+
+#endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
