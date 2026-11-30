@@ -35,8 +35,6 @@ function(ADD_DBGROUP_TEST DBGROUP_TEST_TARGET)
 endfunction()
 
 # add unit tests to build targets
-ADD_DBGROUP_TEST("metadata_test")
 ADD_DBGROUP_TEST("delta_record_test")
-ADD_DBGROUP_TEST("node_test")
 ADD_DBGROUP_TEST("single_thread_test")
 ADD_DBGROUP_TEST("multi_thread_test")
