@@ -57,7 +57,7 @@ constexpr double kDefaultLeafFillFactor = 0.9;
 constexpr double kDefaultInnerFillFactor = 0.9;
 
 /// @brief The default time interval for garbage collection [ms].
-constexpr size_t kDefaultGCTime = 10;
+constexpr size_t kDefaultGCTime = 100;
 
 /// @brief The default number of worker threads for garbage collection.
 constexpr size_t kDefaultGCThreadNum = 1;
