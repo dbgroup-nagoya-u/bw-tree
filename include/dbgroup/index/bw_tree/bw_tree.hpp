@@ -107,11 +107,13 @@ using AddBwTreeTargets_t = typename AddBwTreeTargets<GC>::type;
  * @tparam Comp A class for ordering keys.
  * @tparam GC A class of garbage collectors containing the targets of Bw-trees
  * (see `AddBwTreeTargets`).
+ * @tparam Delta A class for representing delta updates.
  */
 template <class Key,
           class Payload,
           class Comp = ::std::less<Key>,
-          class GC = AddBwTreeTargets_t<::dbgroup::memory::EpochBasedGC<>>>
+          class GC = AddBwTreeTargets_t<::dbgroup::memory::EpochBasedGC<>>,
+          class Delta = Payload>
 class BwTree
 {
   /*##########################################################################*
@@ -503,8 +505,9 @@ class BwTree
         diff = static_cast<int64_t>(pay_len) - cur->len;
       } else {
         PayloadBuf merged;
-        const auto len = merger(AsPayload(*cur), cur->len, static_cast<const WOPtr<Payload>*>(src),
-                                pay_len, AsPayload(merged));
+        const auto len = merger(AsPayload(*cur), cur->len,                         //
+                                static_cast<const WOPtr<Payload>*>(src), pay_len,  //
+                                AsPayload(merged));
         assert(len <= kMaxPayLen);
         if (merged_d) {
           FreeDelta(merged_d);
@@ -587,33 +590,39 @@ class BwTree
   }
 
   /**
-   * @brief Update the record corresponding to a given key with a given payload.
+   * @brief Update the record corresponding to a given key with a given payload
+   * or delta.
    *
+   * @tparam T A class of a given payload or delta (`Payload` or `Delta`).
    * @param[in] key A target key.
    * @param[in] key_len The length of a target key.
-   * @param[in] payload A target payload.
-   * @param[in] pay_len The length of a target payload.
+   * @param[in] payload A target payload or delta.
+   * @param[in] pay_len The length of a target payload or delta.
    * @param[out] old A buffer for storing a previous payload (ignored if
    * nullptr).
    * @param[in] merger A function for merging payloads (ignored if nullptr).
    * @retval true If the key exists (i.e., the record is updated).
    * @retval false Otherwise.
    * @throws std::invalid_argument If the key/payload length is invalid.
-   * @note `merger` may be called multiple times due to retries, so it must not
-   * have side effects.
+   * @note A delta (i.e., `T` is not `Payload`) requires `merger`. `merger` may
+   * be called multiple times due to retries, so it must not have side effects.
    */
+  template <class T = Payload>
   auto
   Update(  //
       const Key& key,
       const size_t key_len,
-      const Payload& payload,
+      const std::type_identity_t<T>& payload,
       const size_t pay_len,
       PayloadBuf* const old = nullptr,
-      Merger<Payload, Payload> merger = nullptr)  //
+      Merger<Payload, T> merger = nullptr)  //
       -> bool
   {
+    static_assert(                                               //
+        std::is_same_v<T, Payload> || std::is_same_v<T, Delta>,  //
+        "The update API requires the pre-defined Payload or Delta types.");
     component::VerifyKeyLength<Key>(key_len);
-    component::VerifyPayloadLength<Payload>(pay_len);
+    component::VerifyPayloadLength<T>(pay_len);
     const auto guard = gc_->CreateEpochGuard();
 
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
@@ -622,6 +631,7 @@ class BwTree
     auto len = pay_len;
     DeltaRec* modify_d = nullptr;
     if (!merger) {
+      assert((std::is_same_v<T, Payload>));  // a delta requires a merger
       modify_d = new (AllocDelta(DeltaRec::GetDeltaSize(key_len, len)))
           DeltaRec{DeltaType::kModify, key, key_len, src, len};
     }
@@ -640,7 +650,8 @@ class BwTree
 
       if (merger) {
         PayloadBuf merged;
-        len = merger(AsPayload(*cur), cur->len, static_cast<const WOPtr<Payload>*>(src), pay_len,
+        len = merger(AsPayload(*cur), cur->len,                   //
+                     static_cast<const WOPtr<T>*>(src), pay_len,  //
                      AsPayload(merged));
         assert(len <= kMaxPayLen);
         if (modify_d) {
