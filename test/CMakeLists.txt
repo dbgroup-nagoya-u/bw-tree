@@ -1,61 +1,11 @@
 #------------------------------------------------------------------------------#
-# Configuration: sanitizers
-#------------------------------------------------------------------------------#
-
-set(
-  BW_TREE_TEST_SANITIZER
-  "none" CACHE STRING
-  "Sanitizers for unit tests and their dependencies (none, thread, or address)."
-)
-set_property(CACHE BW_TREE_TEST_SANITIZER PROPERTY STRINGS none thread address)
-
-if(BW_TREE_TEST_SANITIZER STREQUAL "thread")
-  set(DBGROUP_SANITIZER_FLAGS -fsanitize=thread)
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    message(WARNING
-      "[bw_tree] GCC's ThreadSanitizer may abort with \"unexpected memory mapping\" "
-      "under address space layout randomization. Use Clang 18 or later, or run "
-      "tests via \"setarch $(uname -m) -R\".")
-  endif()
-elseif(BW_TREE_TEST_SANITIZER STREQUAL "address")
-  # make UBSan errors fail unit tests
-  set(DBGROUP_SANITIZER_FLAGS
-    -fsanitize=address,undefined
-    -fno-sanitize-recover=undefined
-    -fno-omit-frame-pointer
-  )
-elseif(NOT BW_TREE_TEST_SANITIZER STREQUAL "none")
-  message(FATAL_ERROR
-    "[bw_tree] BW_TREE_TEST_SANITIZER must be none, thread, or address.")
-endif()
-
-if(DBGROUP_SANITIZER_FLAGS)
-  if(DBGROUP_TEST_OVERRIDE_MIMALLOC)
-    message(FATAL_ERROR
-      "[bw_tree] Sanitizers cannot be used with DBGROUP_TEST_OVERRIDE_MIMALLOC.")
-  endif()
-
-  # instrument test fixtures and libraries fetched below
-  add_compile_options(${DBGROUP_SANITIZER_FLAGS})
-  string(REPLACE ";" " " DBGROUP_SANITIZER_LINK_FLAGS "${DBGROUP_SANITIZER_FLAGS}")
-  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${DBGROUP_SANITIZER_LINK_FLAGS}")
-
-  # instrument our dependencies built in the parent directory
-  foreach(DBGROUP_DEP_TARGET cpp_utility memory_manager)
-    if(TARGET ${DBGROUP_DEP_TARGET})
-      target_compile_options(${DBGROUP_DEP_TARGET} PRIVATE ${DBGROUP_SANITIZER_FLAGS})
-    endif()
-  endforeach()
-endif()
-
-#------------------------------------------------------------------------------#
 # Configuration: our libraries
 #------------------------------------------------------------------------------#
 
 FetchContent_Declare(
   index_fixtures
   GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/index-fixtures"
-  GIT_TAG "4df454a85d05d8c1355487f662fa27a6778b1fc0" # v0.5.0
+  GIT_TAG "846a78d38b2982d7e041143261dd4d7f2372ddfb" # v0.6.0
 )
 FetchContent_MakeAvailable(index_fixtures)
 
