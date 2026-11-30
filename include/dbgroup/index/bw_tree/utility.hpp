@@ -44,7 +44,7 @@ constexpr double kDefaultMaxMergedSizeRatio = 0.5;
 
 /// @brief The maximum number of delta records in a chain (threads wait for
 /// other threads or help them if a chain reaches this threshold).
-constexpr size_t kMaxDeltaRecordNum = 32;
+constexpr size_t kMaxDeltaRecordNum = 64;
 
 /// @brief The default time for waiting for other threads before helping their
 /// SMOs [us].
