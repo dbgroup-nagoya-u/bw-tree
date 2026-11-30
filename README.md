@@ -26,8 +26,8 @@ sudo apt update && sudo apt install -y build-essential cmake
 
 #### Tuning Parameters
 
-- `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
-- `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
+- `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `256`).
+- `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `256`).
 
 #### Build Options for Unit Testing
 

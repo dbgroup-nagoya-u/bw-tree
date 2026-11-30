@@ -67,10 +67,10 @@ constexpr size_t kDefaultGCThreadNum = 1;
  *############################################################################*/
 
 /// @brief The maximum size of variable-length keys.
-constexpr size_t kMaxVarKeySize = BW_TREE_MAX_VARLEN_KEY_SIZE;
+constexpr size_t kMaxVarKeySize = (BW_TREE_MAX_VARLEN_KEY_SIZE);
 
 /// @brief The maximum size of variable-length payloads.
-constexpr size_t kMaxVarPaySize = BW_TREE_MAX_VARLEN_PAYLOAD_SIZE;
+constexpr size_t kMaxVarPaySize = (BW_TREE_MAX_VARLEN_PAYLOAD_SIZE);
 
 }  // namespace dbgroup::index::bw_tree
 

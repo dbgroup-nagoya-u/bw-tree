@@ -23,13 +23,13 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   set(
     BW_TREE_MAX_VARLEN_KEY_SIZE
-    "128" CACHE STRING
+    "256" CACHE STRING
     "The expected maximum size of a variable-length key."
   )
 
   set(
     BW_TREE_MAX_VARLEN_PAYLOAD_SIZE
-    "128" CACHE STRING
+    "256" CACHE STRING
     "The expected maximum size of a variable-length payload."
   )
 
