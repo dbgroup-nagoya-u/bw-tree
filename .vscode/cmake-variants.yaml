@@ -54,7 +54,8 @@ defaltSettings:
       short: "w/Test"
       long: "Build unit tests"
       settings:
-        BW_TREE_DEFAULT_PAGE_SIZE: 1024
+        BW_TREE_MAX_VARLEN_KEY_SIZE: 32
+        BW_TREE_MAX_VARLEN_PAYLOAD_SIZE: 32
         BW_TREE_BUILD_TESTS: ON
         DBGROUP_TEST_RANDOM_SEED: 0
         DBGROUP_TEST_EXEC_NUM: 1E5

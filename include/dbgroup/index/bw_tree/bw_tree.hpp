@@ -178,12 +178,13 @@ class BwTree
   /**
    * @brief Construct a new standalone BwTree object.
    *
-   * @param page_size The page size for each node.
-   * @param gc_interval_ms GC interval [ms] (default: 10ms).
-   * @param gc_thread_num The number of GC threads (default: 1).
+   * @param page_size The page size for each node (default: `kDefaultPageSize`).
+   * @param gc_interval_ms The interval of garbage collection in milliseconds
+   * (default: `kDefaultGCTime`).
+   * @param gc_thread_num The number of worker threads for garbage collection
+   * (default: `kDefaultGCThreadNum`).
    * @param delta_threshold The number of delta records for invoking
-   * consolidation (default: twice the position of the set bit in
-   * `page_size / 256`).
+   * consolidation (default: `2 * log2(page_size / 256)`).
    * @param min_node_size The size threshold for invoking a merge-operation
    * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
@@ -221,8 +222,7 @@ class BwTree
    *
    * @param mapping_table A mapping table shared with other indexes.
    * @param delta_threshold The number of delta records for invoking
-   * consolidation (default: twice the position of the set bit in
-   * `page_size / 256`).
+   * consolidation (default: `2 * log2(page_size / 256)`).
    * @param min_node_size The size threshold for invoking a merge-operation
    * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
@@ -3424,8 +3424,8 @@ class BwTree
    * @param delta_threshold The number of delta records for invoking
    * consolidation (`std::nullopt` for the default value).
    * @param page_size The verified page size for each node.
-   * @return The verified threshold, or twice the position of the set bit in
-   * `page_size / 256` if not given.
+   * @return The verified threshold, or `2 * log2(page_size / 256)` if not
+   * given.
    * @throws std::invalid_argument If the threshold is not in [1,
    * `kMaxDeltaRecordNum`].
    */
@@ -3467,7 +3467,11 @@ class BwTree
       const size_t max_merged_size)  //
       -> size_t
   {
-    if (!min_node_size) return std::min(page_size / kDefaultMinNodeSizeDivisor, max_merged_size);
+    if (!min_node_size) {
+      const auto def_size =
+          static_cast<size_t>(static_cast<double>(page_size) * kDefaultMinNodeSizeRatio);
+      return std::min(def_size, max_merged_size);
+    }
     if (*min_node_size > max_merged_size) [[unlikely]] {
       throw std::invalid_argument{
           "The size threshold for merging must not exceed the maximum size of merged nodes."};
@@ -3491,7 +3495,8 @@ class BwTree
       const size_t page_size)  //
       -> size_t
   {
-    const auto max_size = max_merged_size.value_or(page_size / kDefaultMaxMergedSizeDivisor);
+    const auto max_size = max_merged_size.value_or(  //
+        static_cast<size_t>(static_cast<double>(page_size) * kDefaultMaxMergedSizeRatio));
     if (max_size > page_size) [[unlikely]] {
       throw std::invalid_argument{"The maximum size of merged nodes exceeds the page size."};
     }

@@ -22,18 +22,6 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   #----------------------------------------------------------------------------#
 
   set(
-    BW_TREE_DEFAULT_PAGE_SIZE
-    "1024" CACHE STRING
-    "The default page size in bytes."
-  )
-
-  set(
-    BW_TREE_MAX_DELTA_RECORD_NUM
-    "32" CACHE STRING
-    "Waiting for other threads if the number of delta records exceeds this threshold."
-  )
-
-  set(
     BW_TREE_MAX_VARLEN_KEY_SIZE
     "128" CACHE STRING
     "The expected maximum size of a variable-length key."
@@ -43,12 +31,6 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     BW_TREE_MAX_VARLEN_PAYLOAD_SIZE
     "128" CACHE STRING
     "The expected maximum size of a variable-length payload."
-  )
-
-  set(
-    BW_TREE_DEFAULT_HELPING_WAIT_TIME
-    "500" CACHE STRING
-    "The default time for waiting for other threads before helping their SMOs [us]."
   )
 
   #----------------------------------------------------------------------------#
@@ -84,11 +66,8 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
     "cxx_std_20"
   )
   target_compile_definitions(${PROJECT_NAME} INTERFACE
-    BW_TREE_DEFAULT_PAGE_SIZE=${BW_TREE_DEFAULT_PAGE_SIZE}
-    BW_TREE_MAX_DELTA_RECORD_NUM=${BW_TREE_MAX_DELTA_RECORD_NUM}
     BW_TREE_MAX_VARLEN_KEY_SIZE=${BW_TREE_MAX_VARLEN_KEY_SIZE}
     BW_TREE_MAX_VARLEN_PAYLOAD_SIZE=${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}
-    BW_TREE_DEFAULT_HELPING_WAIT_TIME=${BW_TREE_DEFAULT_HELPING_WAIT_TIME}
   )
   target_include_directories(${PROJECT_NAME} INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

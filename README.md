@@ -10,7 +10,7 @@ This repository is an open source implementation of a Bw-tree[^1] for research u
     - [Build and Run Unit Tests](#build-and-run-unit-tests)
 - [Usage](#usage)
     - [Linking by CMake](#linking-by-cmake)
-    - [Implemented Bw-Tree Variants](#implemented-bw-tree-variants)
+    - [Construction](#construction)
     - [Read/Write APIs](#readwrite-apis)
 - [Acknowledgments](#acknowledgments)
 
@@ -28,18 +28,8 @@ sudo apt update && sudo apt install -y build-essential cmake
 
 #### Tuning Parameters
 
-- `BW_TREE_PAGE_SIZE`: Page size in bytes (default `1024`).
-- `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads (or helping them) if the number of delta records exceeds this threshold (default `32`).
 - `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
 - `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
-- `BW_TREE_DEFAULT_HELPING_WAIT_TIME`: The default time for waiting for other threads before helping their SMOs [us] (default `500`).
-
-The following parameters are given to the constructors of `BwTree` instead of build options.
-
-- `delta_threshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: twice the position of the set bit in `page_size / 256`).
-- `min_node_size`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or `max_merged_size` if smaller). This threshold must not exceed `max_merged_size`.
-- `max_merged_size`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`). This threshold must not exceed the page size.
-- `helping_wait_us`: Waiting for other threads for this time [us] before helping their consolidation or splitting, or aborting their merging (default: `BW_TREE_DEFAULT_HELPING_WAIT_TIME`).
 
 #### Build Options for Unit Testing
 
@@ -86,20 +76,9 @@ ctest -C Release
     )
     ```
 
-### Implemented Bw-Tree Variants
-
-We implement a Bw-tree as the following class:
-
-- `::dbgroup::index::bw_tree::BwTree`
-
-Our Bw-tree optimizes its node layout with fixed-length data (i.e., non-string keys). If you want to control the node layout, please use the following aliases:
-
-- `::dbgroup::index::bw_tree::BwTreeVarLen`
-- `::dbgroup::index::bw_tree::BwTreeFixLen`
-
 ### Construction
 
-Use `BwTree::Builder` to construct a Bw-tree with non-default parameters. Parameters that are not set use their default values (see the tuning parameters above).
+Use `BwTree::Builder` to construct a Bw-tree with non-default parameters. Parameters that are not set use their default values.
 
 ```cpp
 using BwTree_t = ::dbgroup::index::bw_tree::BwTree<uint64_t, uint64_t>;
@@ -115,7 +94,16 @@ auto tree = BwTree_t::Builder{}
                 .Build();  // std::unique_ptr<BwTree_t>
 ```
 
-If you set a mapping table with `SetMappingTable`, the Bw-tree shares the table and its garbage collector with other indexes, and so the page size and the parameters of garbage collection are ignored. In this case, you are responsible for releasing the garbage collector and the mapping table in a correct order.
+- `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store records of the maximum size.
+- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `10`).
+- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `1`).
+- `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 256)`, e.g., `8` for 4096-byte pages). This threshold must be in [1, 32].
+- `SetMinNodeSize`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or the maximum size of merged nodes if smaller). This threshold must not exceed the maximum size of merged nodes.
+- `SetMaxMergedSize`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`). This threshold must not exceed the page size.
+- `SetHelpingWaitTime`: Waiting for other threads for this time in microseconds before helping their consolidation or splitting, or aborting their merging (default: `500`).
+- `SetMappingTable`: A mapping table shared with other indexes. If it is set, the Bw-tree shares the table and its garbage collector, and so the page size and the parameters of garbage collection are ignored. In this case, you are responsible for releasing the garbage collector and the mapping table in a correct order.
+
+If any parameter is invalid, `Build` throws `std::invalid_argument`.
 
 ### Read/Write APIs
 
@@ -124,5 +112,7 @@ We provide the same read/write APIs for the implemented indexes. See [here](http
 ## Acknowledgments
 
 This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP20K19804, JP21H03555, and JP22H03594).
+
+We used Claude, a generative AI model developed by Anthropic, to assist with development tasks such as debugging.
 
 [^1]: [J. Levandoski, D. Lomet, and S. Sengupta, "The Bw-Tree: A B-tree for New Hardware Platforms,” In Proc. ICDE, pp. 302-313, 2013](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/bw-tree-icde2013-final.pdf).

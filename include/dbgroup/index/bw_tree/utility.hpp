@@ -29,11 +29,26 @@ namespace dbgroup::index::bw_tree
  * Global constants
  *############################################################################*/
 
-/// @brief The default time interval for garbage collection [ms].
-constexpr size_t kDefaultGCTime = 10;
+/// @brief The default page size of each node.
+constexpr size_t kDefaultPageSize = 4096;
 
-/// @brief The default number of worker threads for garbage collection.
-constexpr size_t kDefaultGCThreadNum = 1;
+/// @brief The minimum page size of nodes.
+constexpr size_t kMinNodePageSize = 512;
+
+/// @brief The default ratio of the size threshold for invoking a
+/// merge-operation to page sizes.
+constexpr double kDefaultMinNodeSizeRatio = 0.125;
+
+/// @brief The default ratio of the maximum size of merged nodes to page sizes.
+constexpr double kDefaultMaxMergedSizeRatio = 0.5;
+
+/// @brief The maximum number of delta records in a chain (threads wait for
+/// other threads or help them if a chain reaches this threshold).
+constexpr size_t kMaxDeltaRecordNum = 32;
+
+/// @brief The default time for waiting for other threads before helping their
+/// SMOs [us].
+constexpr size_t kDefaultHelpingWaitTime = 500;
 
 /// @brief The default fill factor of leaf nodes for bulkloading.
 constexpr double kDefaultLeafFillFactor = 0.9;
@@ -41,38 +56,21 @@ constexpr double kDefaultLeafFillFactor = 0.9;
 /// @brief The default fill factor of inner nodes for bulkloading.
 constexpr double kDefaultInnerFillFactor = 0.9;
 
-/// @brief The minimum page size of nodes.
-/// @note The default threshold of delta records is two for this page size,
-/// and it increases by two whenever the page size doubles.
-constexpr size_t kMinNodePageSize = 512;
+/// @brief The default time interval for garbage collection [ms].
+constexpr size_t kDefaultGCTime = 10;
 
-/// @brief The divisor of page sizes for the size threshold for invoking a
-/// merge-operation.
-constexpr size_t kDefaultMinNodeSizeDivisor = 8;
-
-/// @brief The divisor of page sizes for the maximum merged node size.
-constexpr size_t kDefaultMaxMergedSizeDivisor = 2;
+/// @brief The default number of worker threads for garbage collection.
+constexpr size_t kDefaultGCThreadNum = 1;
 
 /*############################################################################*
  * Tuning parameters for Bw-tree
  *############################################################################*/
-
-/// @brief The default page size of each node.
-constexpr size_t kDefaultPageSize = BW_TREE_DEFAULT_PAGE_SIZE;
-
-/// @brief The maximum number of delta records in a chain (threads wait for
-/// other threads or help them if a chain reaches this threshold).
-constexpr size_t kMaxDeltaRecordNum = BW_TREE_MAX_DELTA_RECORD_NUM;
 
 /// @brief The maximum size of variable-length keys.
 constexpr size_t kMaxVarKeySize = BW_TREE_MAX_VARLEN_KEY_SIZE;
 
 /// @brief The maximum size of variable-length payloads.
 constexpr size_t kMaxVarPaySize = BW_TREE_MAX_VARLEN_PAYLOAD_SIZE;
-
-/// @brief The default time for waiting for other threads before helping their
-/// SMOs [us].
-constexpr size_t kDefaultHelpingWaitTime = BW_TREE_DEFAULT_HELPING_WAIT_TIME;
 
 }  // namespace dbgroup::index::bw_tree
 
