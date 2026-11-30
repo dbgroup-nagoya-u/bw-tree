@@ -92,7 +92,7 @@ auto tree = BwTree_t::Builder{}
 - `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store records of the maximum size.
 - `SetGCInterval`: The interval of garbage collection in milliseconds (default: `10`).
 - `SetGCThreadNum`: The number of worker threads for garbage collection (default: `1`).
-- `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 256)`, e.g., `8` for 4096-byte pages). This threshold must be in [1, 32].
+- `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 128)`, e.g., `4` for 512-byte pages and `10` for 4096-byte pages). This threshold must be in [1, 32].
 - `SetMinNodeSize`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or the maximum size of merged nodes if smaller). This threshold must not exceed the maximum size of merged nodes.
 - `SetMaxMergedSize`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`). This threshold must not exceed the page size.
 - `SetHelpingWaitTime`: Waiting for other threads for this time in microseconds before helping their consolidation or splitting, or aborting their merging (default: `500`).

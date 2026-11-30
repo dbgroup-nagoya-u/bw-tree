@@ -184,7 +184,7 @@ class BwTree
    * @param gc_thread_num The number of worker threads for garbage collection
    * (default: `kDefaultGCThreadNum`).
    * @param delta_threshold The number of delta records for invoking
-   * consolidation (default: `2 * log2(page_size / 256)`).
+   * consolidation (default: `2 * log2(page_size / 128)`).
    * @param min_node_size The size threshold for invoking a merge-operation
    * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
@@ -222,7 +222,7 @@ class BwTree
    *
    * @param mapping_table A mapping table shared with other indexes.
    * @param delta_threshold The number of delta records for invoking
-   * consolidation (default: `2 * log2(page_size / 256)`).
+   * consolidation (default: `2 * log2(page_size / 128)`).
    * @param min_node_size The size threshold for invoking a merge-operation
    * (default: `page_size / 8` or `max_merged_size` if smaller).
    * @param max_merged_size The maximum size of merged nodes (default:
@@ -3097,7 +3097,8 @@ class BwTree
   {
     const auto* abort_d = TryAbortMerge(stack.back(), reserve_d);
     if (abort_d && abort_d->NeedConsolidation(delta_threshold_, max_usage_)) {
-      TrySMOs<NodeT>(abort_d, stack);
+      // merging may fail again for the same reason, so only consolidate the node
+      TrySMOs<NodeT>(abort_d, stack, !kAllowMerge);
     }
   }
 
@@ -3424,7 +3425,7 @@ class BwTree
    * @param delta_threshold The number of delta records for invoking
    * consolidation (`std::nullopt` for the default value).
    * @param page_size The verified page size for each node.
-   * @return The verified threshold, or `2 * log2(page_size / 256)` if not
+   * @return The verified threshold, or `2 * log2(page_size / 128)` if not
    * given.
    * @throws std::invalid_argument If the threshold is not in [1,
    * `kMaxDeltaRecordNum`].
@@ -3437,7 +3438,7 @@ class BwTree
       -> size_t
   {
     const size_t threshold =
-        delta_threshold.value_or(2 * (1 + std::countr_zero(page_size / kMinNodePageSize)));
+        delta_threshold.value_or(2 * (2 + std::countr_zero(page_size / kMinNodePageSize)));
     if (threshold == 0 || kMaxDeltaRecordNum < threshold) [[unlikely]] {
       throw std::invalid_argument{"The threshold of delta records is out of range."};
     }
