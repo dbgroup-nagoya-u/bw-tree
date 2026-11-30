@@ -800,49 +800,67 @@ class BwTree
    *##########################################################################*/
 
   /**
-   * @brief Collect statistical data of this tree.
-   *
-   * @return The statistical data of each level from the root level, followed by
-   * that of the mapping table (its number of nodes is zero). Each element
-   * consists of the number of logical nodes, the actual usage in bytes, and the
-   * virtual usage (i.e., reserved memory) in bytes.
-   * @note The usage of a logical node includes its delta records and base
-   * nodes (including the ones merged by merge-delta records). If other threads
-   * are performing SMOs, the statistical data may be inconsistent.
+   * @retval 1st: The actual usage of this index.
+   * @retval 2nd: The allocated memory amount for this index.
+   * @note A standalone Bw-tree includes the usage of its mapping table, whereas
+   * a Bw-tree with a shared mapping table does not.
    */
   [[nodiscard]]
   auto
-  CollectStatisticalData()  //
-      -> std::vector<std::tuple<size_t, size_t, size_t>>
+  MemoryUsage() const  //
+      -> std::pair<size_t, size_t>
+  {
+    size_t total_used{};
+    size_t total_alloc{};
+    const auto usage = MemoryUsageDetailed();
+    for (const auto& [used, allocated] : usage) {
+      total_used += used;
+      total_alloc += allocated;
+    }
+    if (is_standalone_) {
+      const auto [used, allocated] = mapping_table_->GetMemoryUsage();
+      total_used += used;
+      total_alloc += allocated;
+    }
+    return {total_used, total_alloc};
+  }
+
+  /**
+   * @return The memory usage of each level.
+   * @retval 1st: The actual usage of this index.
+   * @retval 2nd: The allocated memory amount for this index.
+   * @note The usage of a logical node includes its delta records and base
+   * nodes (including the ones merged by merge-delta records). If other threads
+   * are performing SMOs, the memory usage may be inconsistent.
+   */
+  [[nodiscard]]
+  auto
+  MemoryUsageDetailed() const  //
+      -> std::vector<std::pair<size_t, size_t>>
   {
     const auto guard = gc_->CreateEpochGuard();
 
-    std::vector<std::tuple<size_t, size_t, size_t>> stat_data{};
+    std::vector<std::pair<size_t, size_t>> usage{};
     for (auto pid = root_.load(kAcquire); true;) {
       const auto leftmost_pid = pid;
-      size_t node_num = 0;
-      size_t actual_usage = 0;
-      size_t virtual_usage = 0;
+      auto& [used, allocated] = usage.emplace_back();
 
-      // add statistical data of the current level
+      // add the memory usage of the current level
       do {
-        const auto [act, vir, next_pid] = CollectStatisticalData(pid);
-        ++node_num;
-        actual_usage += act;
-        virtual_usage += vir;
+        const auto [node_used, node_alloc, next_pid] = CollectNodeUsage(pid);
+        used += node_used;
+        allocated += node_alloc;
         pid = next_pid;
       } while (pid != component::kNullPtr);
-      stat_data.emplace_back(node_num, actual_usage, virtual_usage);
 
       // go to the next level (the leftmost node is never removed)
       const auto* head = mapping_table_->template Load<DeltaRec>(leftmost_pid);
       if (head->GetLevel() == 0) break;
       pid = static_cast<const InnerNode*>(DeltaChain::GetBaseNode(head))->GetLeftmostChild();
     }
-    const auto [t_act, t_vir] = mapping_table_->GetMemoryUsage();
-    stat_data.emplace_back(0, t_act, t_vir);
+    std::reverse(usage.begin(), usage.end());  // align the indexes with levels
 
-    return stat_data;
+    return usage;
   }
 
   /*##########################################################################*
@@ -1926,17 +1944,17 @@ class BwTree
   }
 
   /**
-   * @brief Collect statistical data of a logical node.
+   * @brief Collect the memory usage of a logical node.
    *
    * @param pid The page ID of a target logical node.
    * @retval 1st: The actual usage in bytes.
-   * @retval 2nd: The virtual usage (i.e., reserved memory) in bytes.
+   * @retval 2nd: The allocated memory amount (i.e., reserved memory) in bytes.
    * @retval 3rd: The page ID of the right sibling node (`kNullPtr` for the
    * rightmost node).
    */
   [[nodiscard]]
   auto
-  CollectStatisticalData(               //
+  CollectNodeUsage(                     //
       const PageID pid) const noexcept  //
       -> std::tuple<size_t, size_t, PageID>
   {
