@@ -40,6 +40,7 @@
 
 // our libraries
 #include <dbgroup/constants.hpp>
+#include <dbgroup/index/fix_len_wrapper.hpp>
 #include <dbgroup/index/utility.hpp>
 #include <dbgroup/lock/utility.hpp>
 #include <dbgroup/memory/epoch_based_gc.hpp>
@@ -3790,6 +3791,40 @@ class BwTree
   /// @note This is a raw pointer for accessing it without any initialization
   /// guard, and it is freed by a cleaner in `FreeDelta` when a thread exits.
   inline static thread_local void* tls_delta_page_{};  // NOLINT
+};
+
+/**
+ * @brief Bw-trees for fixed-length payloads with APIs returning
+ * `std::optional`.
+ *
+ * @tparam Key A class of stored keys.
+ * @tparam Payload A class of stored payloads.
+ * @tparam Comp A class for ordering keys.
+ * @tparam GC A class of garbage collectors containing the targets of Bw-trees
+ * (see `AddBwTreeTargets`).
+ * @tparam Delta A class for representing delta updates.
+ * @note This class is defined by inheritance instead of an alias template so
+ * that it can receive pack expansions as its template arguments.
+ */
+template <class Key,
+          class Payload,
+          class Comp = ::std::less<Key>,
+          class GC = AddBwTreeTargets_t<::dbgroup::memory::EpochBasedGC<>>,
+          class Delta = Payload>
+class BwTreeFixLen : public FixLenWrapper<BwTree<Key, Payload, Comp, GC, Delta>>
+{
+  /*##########################################################################*
+   * Type aliases
+   *##########################################################################*/
+
+  using Wrapper = FixLenWrapper<BwTree<Key, Payload, Comp, GC, Delta>>;
+
+ public:
+  /*##########################################################################*
+   * Public constructors and assignment operators
+   *##########################################################################*/
+
+  using Wrapper::Wrapper;
 };
 
 }  // namespace dbgroup::index::bw_tree

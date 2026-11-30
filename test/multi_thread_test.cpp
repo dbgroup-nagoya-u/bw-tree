@@ -30,8 +30,11 @@ namespace dbgroup::index::test
  * Instantiation of type-parameterized tests
  *############################################################################*/
 
-template <class K, class V, class C>
-using Index = ::dbgroup::index::bw_tree::BwTree<K, V, C>;
+template <class K, class V, class C, class... Others>
+using Index = ::dbgroup::index::bw_tree::BwTree<K, V, C, Others...>;
+
+template <class K, class V, class C, class... Others>
+using FixLenIndex = ::dbgroup::index::bw_tree::BwTreeFixLen<K, V, C, Others...>;
 
 using TestTargets = ::testing::Types<  //
     IndexInfo<Index, UInt8, UInt8>,    // fixed-length keys
