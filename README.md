@@ -16,8 +16,6 @@ This repository is an open source implementation of a Bw-tree[^1] for research u
 
 ## Build
 
-**Note**: this is a header-only library. You can use this without pre-build.
-
 ### Prerequisites
 
 ```bash
@@ -112,4 +110,5 @@ This work is based on results from project JPNP16007 commissioned by the New Ene
 
 We used Claude, a generative AI model developed by Anthropic, to assist with development tasks such as debugging.
 
+<!-- cSpell:disable -->
 [^1]: [J. Levandoski, D. Lomet, and S. Sengupta, "The Bw-Tree: A B-tree for New Hardware Platforms,” In Proc. ICDE, pp. 302-313, 2013](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/bw-tree-icde2013-final.pdf).
