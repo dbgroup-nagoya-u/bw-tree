@@ -135,6 +135,7 @@
     "VARLEN",
     "Warray",
     "Wextra",
+    "Wmaybe",
     "Wzero"
   ],
   //

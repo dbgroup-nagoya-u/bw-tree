@@ -1180,6 +1180,11 @@ class BwTree
       }
 
       // compute the scan ranges of delta records
+      // NOTE: GCC reports false positives for the copied optional keys.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
       ScanKey low_key = start_key;
       ScanKey high_key = is_end_ ? end_key_ : std::nullopt;
       if constexpr (!kForward) {
@@ -1210,6 +1215,9 @@ class BwTree
           base.end = SearchBasePos(node, key, closed);
         }
       }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     }
 
     /**
