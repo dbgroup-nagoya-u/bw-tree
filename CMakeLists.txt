@@ -29,7 +29,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   set(
     BW_TREE_MAX_DELTA_RECORD_NUM
-    "64" CACHE STRING
+    "32" CACHE STRING
     "Waiting for other threads if the number of delta records exceeds this threshold."
   )
 
@@ -47,7 +47,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   set(
     BW_TREE_DEFAULT_HELPING_WAIT_TIME
-    "100" CACHE STRING
+    "500" CACHE STRING
     "The default time for waiting for other threads before helping their SMOs [us]."
   )
 

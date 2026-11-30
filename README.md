@@ -29,10 +29,10 @@ sudo apt update && sudo apt install -y build-essential cmake
 #### Tuning Parameters
 
 - `BW_TREE_PAGE_SIZE`: Page size in bytes (default `1024`).
-- `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads (or helping them) if the number of delta records exceeds this threshold (default `64`).
+- `BW_TREE_MAX_DELTA_RECORD_NUM`: Waiting for other threads (or helping them) if the number of delta records exceeds this threshold (default `32`).
 - `BW_TREE_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `128`).
 - `BW_TREE_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `128`).
-- `BW_TREE_DEFAULT_HELPING_WAIT_TIME`: The default time for waiting for other threads before helping their SMOs [us] (default `100`).
+- `BW_TREE_DEFAULT_HELPING_WAIT_TIME`: The default time for waiting for other threads before helping their SMOs [us] (default `500`).
 
 The following parameters are given to the constructors of `BwTree` instead of build options.
 
