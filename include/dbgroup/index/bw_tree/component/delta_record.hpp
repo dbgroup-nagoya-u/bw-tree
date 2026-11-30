@@ -394,7 +394,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetNext() const noexcept  //
       -> T
   {
-    return reinterpret_cast<T>(next_);
+    if constexpr (std::is_pointer_v<T>) {
+      return reinterpret_cast<T>(next_);
+    } else {
+      return static_cast<T>(next_);
+    }
   }
 
   /**

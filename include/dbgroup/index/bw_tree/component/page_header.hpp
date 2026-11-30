@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -133,7 +134,11 @@ class PageHeader
   GetNext() const noexcept  //
       -> T
   {
-    return reinterpret_cast<T>(next_);
+    if constexpr (std::is_pointer_v<T>) {
+      return reinterpret_cast<T>(next_);
+    } else {
+      return static_cast<T>(next_);
+    }
   }
 
  protected:
