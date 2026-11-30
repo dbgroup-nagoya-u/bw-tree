@@ -52,23 +52,10 @@ endif()
 # Configuration: our libraries
 #------------------------------------------------------------------------------#
 
-include(FetchContent)
-
-# overwrite variable data size (used for both keys and payloads)
-if(BW_TREE_MAX_VARLEN_KEY_SIZE LESS BW_TREE_MAX_VARLEN_PAYLOAD_SIZE)
-  set(DBGROUP_TEST_VARLEN_SIZE "${BW_TREE_MAX_VARLEN_KEY_SIZE}")
-else()
-  set(DBGROUP_TEST_VARLEN_SIZE "${BW_TREE_MAX_VARLEN_PAYLOAD_SIZE}")
-endif()
-set(
-  DBGROUP_TEST_MAX_VARLEN_DATA_SIZE
-  "${DBGROUP_TEST_VARLEN_SIZE}" CACHE STRING "" FORCE
-)
-
 FetchContent_Declare(
   index_fixtures
   GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/index-fixtures"
-  GIT_TAG "develop" # v0.x.0
+  GIT_TAG "4df454a85d05d8c1355487f662fa27a6778b1fc0" # v0.5.0
 )
 FetchContent_MakeAvailable(index_fixtures)
 
