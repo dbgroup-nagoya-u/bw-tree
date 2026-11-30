@@ -747,9 +747,11 @@ class BwTree
    * entries have invalid key/payload lengths or are not sorted without
    * duplicates.
    * @throws std::logic_error If this index is not empty.
-   * @note This function must not be called concurrently with other APIs. If
-   * an exception is thrown, this index remains empty and the nodes constructed
-   * so far are released.
+   * @note This function must not be called concurrently with other APIs. For
+   * variable-length payloads, each entry must be a tuple of a key, a payload,
+   * the length of the key, and the length of the payload. If an exception is
+   * thrown, this index remains empty and the nodes constructed so far are
+   * released.
    * @note The capacity of nodes excludes the space for a header and a highest
    * key, and each node has at least two records regardless of the fill
    * factors.
@@ -762,6 +764,9 @@ class BwTree
       const double leaf_fill = kDefaultLeafFillFactor,
       const double inner_fill = kDefaultInnerFillFactor)
   {
+    static_assert(  //
+        !IsVarLenData<Payload>() || std::tuple_size_v<Entry> == 4,
+        "Bulkload entries for variable-length payloads must include their lengths.");
     VerifyFillFactor(leaf_fill);
     VerifyFillFactor(inner_fill);
     if (entries.empty()) return;
