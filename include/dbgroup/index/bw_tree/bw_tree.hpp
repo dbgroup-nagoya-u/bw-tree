@@ -130,7 +130,7 @@ class BwTree
   using InnerNode = component::InnerNode<Key, Comp>;
   using Delta = component::DeltaRecord<Key, Comp>;
   using Record = typename Delta::Record;
-  using DeltaChain = component::DeltaChain<Delta, NodeHeader>;
+  using DeltaChain = component::DeltaChain<Key, Comp>;
   using NodeGC = GC;
   using MappingTable = ::dbgroup::memory::MappingTable<NodeGC>;
   using EpochGuard = ::dbgroup::thread::EpochGuard;
@@ -289,7 +289,7 @@ class BwTree
 
       // check child nodes before releasing delta records
       if (page->GetLevel() > 0) {
-        DeltaChain::template CollectChildren<InnerNode>(static_cast<const Delta*>(page), pids);
+        DeltaChain::CollectChildren(static_cast<const Delta*>(page), pids);
       }
 
       // release delta records
@@ -3137,7 +3137,7 @@ class BwTree
     SiblingMoves moves{};
     while (SearchNode(stack, del_key, kClosed, moves, level)) {
       const auto* head = GetHead(del_key, kClosed, stack, moves);
-      if (!DeltaChain::template CanDeleteIndexEntry<InnerNode>(head, del_key, removed_pid)) {
+      if (!DeltaChain::CanDeleteIndexEntry(head, del_key, removed_pid)) {
         break;
       }
 

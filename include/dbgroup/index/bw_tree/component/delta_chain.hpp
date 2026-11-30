@@ -23,28 +23,33 @@
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/component/delta_record.hpp"
+#include "dbgroup/index/bw_tree/component/inner_node.hpp"
+#include "dbgroup/index/bw_tree/component/node_header.hpp"
+#include "dbgroup/index/bw_tree/component/page_header.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
 /**
  * @brief A class for managing procedures for delta-chains.
  *
- * @tparam DeltaRecord A class of delta records.
- * @tparam Node A class of base nodes.
+ * @tparam Key A target key class.
+ * @tparam Comp A comparator class for keys.
  */
-template <class DeltaRecord, class Node>
+template <class Key, class Comp>
 class DeltaChain
 {
- public:
   /*##########################################################################*
    * Type aliases
    *##########################################################################*/
 
-  using Key = typename DeltaRecord::Key;
-  using Comp = typename DeltaRecord::Comp;
-  using Record = typename DeltaRecord::Record;
-  using Header = typename DeltaRecord::Header;
+  using Delta = DeltaRecord<Key, Comp>;
+  using Header = PageHeader<Key, Comp>;
+  using Node = NodeHeader<Key, Comp>;
+  using Inner = InnerNode<Key, Comp>;
+  using Record = typename Delta::Record;
 
+ public:
   /*##########################################################################*
    * Public utilities
    *##########################################################################*/
@@ -66,7 +71,7 @@ class DeltaChain
    */
   static auto
   SearchChildNode(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       const Key& key,
       const bool closed,
       uintptr_t& out_ptr)  //
@@ -143,7 +148,7 @@ class DeltaChain
    */
   static auto
   SearchRecord(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       const Key& key,
       uintptr_t& out_ptr)  //
       -> ReturnCode
@@ -208,64 +213,6 @@ class DeltaChain
   }
 
   /**
-   * @brief Traverse a delta-chain to check whether the index-entry of a
-   * removed node can be deleted from its parent.
-   *
-   * @tparam InnerNode A class of inner nodes.
-   * @param delta The head record in a valid delta-chain of a parent node.
-   * @param del_key The lowest key of the removed node.
-   * @param removed_pid The page ID of the removed node.
-   * @retval true If the parent has a live and deletable index-entry for the
-   * removed node.
-   * @retval false Otherwise.
-   * @note The parent may still route keys beyond the current key range of the
-   * removed node to it (e.g., the index-entry of its split-right node has not
-   * been inserted yet, or an index-entry delta keeps a stale key range). Such
-   * searches are redirected to the left node by the remove-node delta, and
-   * the removed node is released only after the parent is consolidated.
-   */
-  template <class InnerNode>
-  static auto
-  CanDeleteIndexEntry(  //
-      const DeltaRecord* delta,
-      const Key& del_key,
-      const PageID removed_pid)  //
-      -> bool
-  {
-    const auto has_entry = [&](const InnerNode* node) -> bool {
-      const auto [rc, pos] = node->SearchRecord(del_key);
-      return rc == kRecordFound                  //
-             && (pos > 0 || node->IsLeftmost())  //
-             && node->GetChild(pos) == removed_pid;
-    };
-
-    for (; true; delta = delta->GetNext()) {
-      switch (delta->GetDeltaType()) {
-        case kInsert:
-        case kDelete: {
-          if (delta->HasSameKey(del_key)) {
-            return delta->GetDeltaType() == kInsert
-                   && delta->template GetPayload<PageID>() == removed_pid;
-          }
-          break;
-        }
-        case kMerge: {
-          if (delta->Include(del_key, kClosed)) {
-            return has_entry(delta->template GetPayload<const InnerNode*>());
-          }
-          break;
-        }
-        case kNotDelta: {
-          return has_entry(static_cast<const InnerNode*>(AsNode(delta)));
-        }
-        default: {
-          break;  // the other deltas do not have any index-entry
-        }
-      }
-    }
-  }
-
-  /**
    * @brief Traverse a delta-chain to check whether this node is valid for
    * modifying this tree.
    *
@@ -280,7 +227,7 @@ class DeltaChain
    */
   static auto
   Validate(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       const Key& key,
       const bool closed,
       uintptr_t& out_ptr)  //
@@ -342,7 +289,7 @@ class DeltaChain
    */
   static auto
   SearchRightmost(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       uintptr_t& out_ptr) noexcept  //
       -> ReturnCode
   {
@@ -401,16 +348,14 @@ class DeltaChain
   /**
    * @brief Traverse a delta-chain to collect the child nodes of an inner node.
    *
-   * @tparam InnerNode A class of inner nodes.
    * @param[in] delta The head record in a delta-chain of an inner node.
    * @param[out] pids A container for storing the page IDs of child nodes.
    * @note Logically deleted index-entries hide removed nodes, which have been
    * already released by GC.
    */
-  template <class InnerNode>
   static void
   CollectChildren(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       std::vector<PageID>& pids)
   {
     std::vector<const Header*> nodes{};
@@ -424,7 +369,7 @@ class DeltaChain
     }
 
     for (const auto* page : nodes) {
-      const auto* node = static_cast<const InnerNode*>(page);
+      const auto* node = static_cast<const Inner*>(page);
       size_t i = 0;
       if (node->IsLeftmost()) {
         pids.emplace_back(node->GetChild(i++));  // the leftmost child does not have a key
@@ -453,14 +398,74 @@ class DeltaChain
    */
   [[nodiscard]]
   static auto
-  GetBaseNode(                            //
-      const DeltaRecord* delta) noexcept  //
+  GetBaseNode(                      //
+      const Delta* delta) noexcept  //
       -> const Node*
   {
     while (delta->GetDeltaType() != kNotDelta) {
       delta = delta->GetNext();
     }
     return AsNode(delta);
+  }
+
+  /*##########################################################################*
+   * Public SMO utilities
+   *##########################################################################*/
+
+  /**
+   * @brief Traverse a delta-chain to check whether the index-entry of a
+   * removed node can be deleted from its parent.
+   *
+   * @param delta The head record in a valid delta-chain of a parent node.
+   * @param del_key The lowest key of the removed node.
+   * @param removed_pid The page ID of the removed node.
+   * @retval true If the parent has a live and deletable index-entry for the
+   * removed node.
+   * @retval false Otherwise.
+   * @note The parent may still route keys beyond the current key range of the
+   * removed node to it (e.g., the index-entry of its split-right node has not
+   * been inserted yet, or an index-entry delta keeps a stale key range). Such
+   * searches are redirected to the left node by the remove-node delta, and
+   * the removed node is released only after the parent is consolidated.
+   */
+  static auto
+  CanDeleteIndexEntry(  //
+      const Delta* delta,
+      const Key& del_key,
+      const PageID removed_pid)  //
+      -> bool
+  {
+    const auto has_entry = [&](const Inner* node) -> bool {
+      const auto [rc, pos] = node->SearchRecord(del_key);
+      return rc == kRecordFound                  //
+             && (pos > 0 || node->IsLeftmost())  //
+             && node->GetChild(pos) == removed_pid;
+    };
+
+    for (; true; delta = delta->GetNext()) {
+      switch (delta->GetDeltaType()) {
+        case kInsert:
+        case kDelete: {
+          if (delta->HasSameKey(del_key)) {
+            return delta->GetDeltaType() == kInsert
+                   && delta->template GetPayload<PageID>() == removed_pid;
+          }
+          break;
+        }
+        case kMerge: {
+          if (delta->Include(del_key, kClosed)) {
+            return has_entry(delta->template GetPayload<const Inner*>());
+          }
+          break;
+        }
+        case kNotDelta: {
+          return has_entry(static_cast<const Inner*>(AsNode(delta)));
+        }
+        default: {
+          break;  // the other deltas do not have any index-entry
+        }
+      }
+    }
   }
 
   /**
@@ -471,9 +476,9 @@ class DeltaChain
    * been neither completed nor aborted (`nullptr` otherwise).
    */
   static auto
-  GetReservation(                         //
-      const DeltaRecord* delta) noexcept  //
-      -> const DeltaRecord*
+  GetReservation(                   //
+      const Delta* delta) noexcept  //
+      -> const Delta*
   {
     for (; true; delta = delta->GetNext()) {
       switch (delta->GetDeltaType()) {
@@ -503,8 +508,8 @@ class DeltaChain
    * @retval false Otherwise.
    */
   static auto
-  IsReserved(                             //
-      const DeltaRecord* delta) noexcept  //
+  IsReserved(                       //
+      const Delta* delta) noexcept  //
       -> bool
   {
     return static_cast<bool>(GetReservation(delta));
@@ -520,7 +525,7 @@ class DeltaChain
    */
   static auto
   Sort(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       std::array<Record, kMaxDeltaRecordNum>& arr,
       std::vector<const Header*>& nodes)  //
       -> size_t
@@ -579,7 +584,7 @@ class DeltaChain
    */
   static auto
   WaitMerging(  //
-      const DeltaRecord* delta,
+      const Delta* delta,
       const Key& key,
       const bool closed,
       const bool aborted)  //
@@ -595,8 +600,8 @@ class DeltaChain
    * @return The base node of a delta chain.
    */
   static constexpr auto
-  AsNode(                                //
-      const DeltaRecord* page) noexcept  //
+  AsNode(                          //
+      const Delta* page) noexcept  //
       -> const Node*
   {
     return static_cast<const Node*>(static_cast<const Header*>(page));

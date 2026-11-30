@@ -52,7 +52,6 @@ namespace dbgroup::index::bw_tree::component
 template <class Key_t, class Comp_t>
 class DeltaRecord : public PageHeader<Key_t, Comp_t>
 {
- public:
   /*##########################################################################*
    * Type aliases
    *##########################################################################*/
@@ -62,7 +61,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   using Header = PageHeader<Key, Comp>;
   using Node = NodeHeader<Key, Comp>;
 
- private:
   using Header::delta_type_;
   using Header::live_num_;
   using Header::next_;
@@ -76,9 +74,16 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @brief A class to sort delta records.
-   *
    */
-  struct Record;
+  struct Record {
+    /// @brief The key of a delta record.
+    /// @note For variable-length keys, this refers to the key region in the
+    /// delta record.
+    Key key;
+
+    /// @brief The address of a delta record.
+    const DeltaRecord* ptr;
+  };
 
   /*##########################################################################*
    * Public constants
@@ -89,7 +94,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       sizeof(Header) + 2 * sizeof(Metadata) + sizeof(std::atomic_uint64_t);
 
   /*##########################################################################*
-   * Public constructors for inserting/deleting records in leaf nodes
+   * Public constructors and assignment operators
    *##########################################################################*/
 
   /**
@@ -132,10 +137,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   {
     StoreKey(ShiftAddr(this, kHeaderSize), key, key_len);
   }
-
-  /*##########################################################################*
-   * Public constructors for performing SMOs
-   *##########################################################################*/
 
   /**
    * @brief Construct a new delta record for insert-entry/merging a node.
@@ -251,7 +252,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   ~DeltaRecord() = default;
 
   /*##########################################################################*
-   * Public utilities for computing page sizes
+   * Public size utilities
    *##########################################################################*/
 
   /**
@@ -271,8 +272,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @param node A target node.
-   * @return The size of an index-entry/merge/index-delete delta record for a
-   * node.
+   * @return The size of an index-entry/merge delta record for a node.
    */
   [[nodiscard]]
   static constexpr auto
@@ -398,6 +398,18 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   }
 
   /**
+   * @retval true If this record is an index-delete delta.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsIndexDelete() const noexcept  //
+      -> bool
+  {
+    return delta_type_ == kDelete && Header::GetLevel() > kLeafLevel;
+  }
+
+  /**
    * @brief Update the delta-modification type of this record with a given one.
    *
    * @param type A modification type to be updated.
@@ -469,6 +481,220 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     T payload;
     std::memcpy(static_cast<void*>(&payload), GetPayloadAddr(), sizeof(T));
     return payload;
+  }
+
+  /**
+   * @return Metadata of an embedded record.
+   */
+  [[nodiscard]]
+  constexpr auto
+  GetRecordMeta() const noexcept  //
+      -> Metadata
+  {
+    return meta_;
+  }
+
+  /**
+   * @return The address of an embedded record.
+   */
+  [[nodiscard]]
+  constexpr auto
+  GetRecordAddr() const noexcept  //
+      -> const void*
+  {
+    return GetKeyAddr(meta_);
+  }
+
+  /**
+   * @retval true If an embedded record is the lowest key of a logical node
+   * (i.e., the key remains as a logically deleted record even if deleted).
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsLowKey() const noexcept  //
+      -> bool
+  {
+    return meta_.low_key;
+  }
+
+  /**
+   * @brief Set whether an embedded record is the lowest key of a logical node.
+   *
+   * @param low_key A flag for indicating the lowest key.
+   */
+  constexpr void
+  SetLowKey(  //
+      const bool low_key) noexcept
+  {
+    meta_.low_key = static_cast<uint32_t>(low_key);
+  }
+
+  /*##########################################################################*
+   * Public utilities
+   *##########################################################################*/
+
+  /**
+   * @param key A target key to be compared.
+   * @retval true If the key of this record is the same as a given one.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  HasSameKey(                //
+      const Key& key) const  //
+      -> bool
+  {
+    const auto rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    return !kLess(key, rec_key) && !kLess(rec_key, key);
+  }
+
+  /**
+   * @brief Check whether a given key is in the key range of this record.
+   *
+   * @param key A target key to be compared.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
+   * @retval true If the key is in the range (i.e., `low <= key < high` for
+   * closed intervals and `low < key <= high` for open ones).
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  Include(  //
+      const Key& key,
+      const bool closed) const  //
+      -> bool
+  {
+    const auto low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
+    if (kLess(key, low_key) || (!closed && !kLess(low_key, key))) return false;
+
+    const auto key_len = high_meta_.key_len;
+    if (key_len == 0) return true;
+
+    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    return closed ? kLess(key, high_key) : !kLess(high_key, key);
+  }
+
+  /**
+   * @brief Check whether a given key is beyond the key range of this record.
+   *
+   * @param key A target key to be compared.
+   * @param closed A flag for indicating closed/open intervals (false checks
+   * keys just less than a given key).
+   * @retval true If a given key is greater than or equal to (or greater than
+   * for open intervals) the highest key.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  auto
+  IsInSibling(  //
+      const Key& key,
+      const bool closed) const  //
+      -> bool
+  {
+    const auto key_len = high_meta_.key_len;
+    if (key_len == 0) return false;
+
+    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
+    return closed ? !kLess(key, high_key) : kLess(high_key, key);
+  }
+
+  /**
+   * @retval true If the key range of this record has no upper bound.
+   * @retval false Otherwise.
+   */
+  [[nodiscard]]
+  constexpr auto
+  IsRightmost() const noexcept  //
+      -> bool
+  {
+    return high_meta_.key_len == 0;
+  }
+
+  /**
+   * @brief Copy the key and payload in this record into given buffers.
+   *
+   * @param[out] key_buf An output buffer for a key.
+   * @param[out] key_len The length of the copied key.
+   * @param[out] pay_buf An output buffer for a payload.
+   * @param[out] pay_len The length of the copied payload.
+   * @retval true If this record is live (i.e., an insert/modify delta).
+   * @retval false If this record is a delete delta (nothing is copied).
+   */
+  auto
+  CopyRecordTo(  //
+      void* key_buf,
+      size_t& key_len,
+      void* pay_buf,
+      size_t& pay_len) const noexcept  //
+      -> bool
+  {
+    if (delta_type_ == kDelete) return false;
+
+    key_len = meta_.key_len;
+    pay_len = meta_.GetPayloadLength();
+    std::memcpy(key_buf, GetKeyAddr(meta_), key_len);
+    std::memcpy(pay_buf, GetPayloadAddr(), pay_len);
+    return true;
+  }
+
+  /**
+   * @brief Copy a payload in this record into a given buffer.
+   *
+   * @param out An output buffer that has sufficient capacity.
+   * @return The length of the copied payload.
+   */
+  auto
+  CopyPayload(                   //
+      void* out) const noexcept  //
+      -> size_t
+  {
+    const auto pay_len = meta_.GetPayloadLength();
+    std::memcpy(out, GetPayloadAddr(), pay_len);
+    return pay_len;
+  }
+
+  /*##########################################################################*
+   * Public SMO utilities
+   *##########################################################################*/
+
+  /**
+   * @brief Insert this delta record to a given container.
+   *
+   * @param arr An array of sorted records into which this record is inserted.
+   * @param[in,out] count The number of delta records.
+   */
+  void
+  AddByInsertionSortTo(  //
+      std::array<Record, kMaxDeltaRecordNum>& arr,
+      size_t& count) const
+  {
+    // refer to a variable-length key in place to avoid copying it
+    Record cur{Key{}, this};
+    if constexpr (IsVarLenData<Key>()) {
+      using KeyWOPtr = std::remove_pointer_t<Key>;
+      cur.key = const_cast<Key>(static_cast<const KeyWOPtr*>(GetKeyAddr(meta_)));  // only read
+    } else {
+      cur.key = GetKey();
+    }
+
+    // search an inserting position
+    size_t i = 0;
+    for (; i < count && kLess(arr[i].key, cur.key); ++i) {
+      // skip lower keys
+    }
+
+    // shift upper records if needed
+    if (i >= count) {  // push back a new record
+      ++count;
+    } else if (kLess(cur.key, arr[i].key)) {  // insert a new record
+      memmove(&(arr[i + 1]), &(arr[i]), sizeof(Record) * (count - i));
+      ++count;
+    } else {  // there is the latest record
+      return;
+    }
+    arr[i] = std::move(cur);
   }
 
   /**
@@ -579,246 +805,6 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   {
     return help_count_.compare_exchange_strong(count, count + 1, kAcqRel, kAcquire);
   }
-
-  /**
-   * @retval true If this record is an index-delete delta.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  constexpr auto
-  IsIndexDelete() const noexcept  //
-      -> bool
-  {
-    return delta_type_ == kDelete && Header::GetLevel() > kLeafLevel;
-  }
-
-  /**
-   * @brief Copy the key and payload in this record into given buffers.
-   *
-   * @param[out] key_buf An output buffer for a key.
-   * @param[out] key_len The length of the copied key.
-   * @param[out] pay_buf An output buffer for a payload.
-   * @param[out] pay_len The length of the copied payload.
-   * @retval true If this record is live (i.e., an insert/modify delta).
-   * @retval false If this record is a delete delta (nothing is copied).
-   */
-  auto
-  CopyRecordTo(  //
-      void* key_buf,
-      size_t& key_len,
-      void* pay_buf,
-      size_t& pay_len) const noexcept  //
-      -> bool
-  {
-    if (delta_type_ == kDelete) return false;
-
-    key_len = meta_.key_len;
-    pay_len = meta_.GetPayloadLength();
-    std::memcpy(key_buf, GetKeyAddr(meta_), key_len);
-    std::memcpy(pay_buf, GetPayloadAddr(), pay_len);
-    return true;
-  }
-
-  /**
-   * @brief Copy a payload in this record into a given buffer.
-   *
-   * @param out An output buffer that has sufficient capacity.
-   * @return The length of the copied payload.
-   */
-  auto
-  CopyPayload(                   //
-      void* out) const noexcept  //
-      -> size_t
-  {
-    const auto pay_len = meta_.GetPayloadLength();
-    std::memcpy(out, GetPayloadAddr(), pay_len);
-    return pay_len;
-  }
-
-  /**
-   * @return Metadata of an embedded record.
-   */
-  [[nodiscard]]
-  constexpr auto
-  GetRecordMeta() const noexcept  //
-      -> Metadata
-  {
-    return meta_;
-  }
-
-  /**
-   * @return The address of an embedded record.
-   */
-  [[nodiscard]]
-  constexpr auto
-  GetRecordAddr() const noexcept  //
-      -> const void*
-  {
-    return GetKeyAddr(meta_);
-  }
-
-  /**
-   * @retval true If an embedded record is the lowest key of a logical node
-   * (i.e., the key remains as a logically deleted record even if deleted).
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  constexpr auto
-  IsLowKey() const noexcept  //
-      -> bool
-  {
-    return meta_.low_key;
-  }
-
-  /**
-   * @brief Set whether an embedded record is the lowest key of a logical node.
-   *
-   * @param low_key A flag for indicating the lowest key.
-   */
-  constexpr void
-  SetLowKey(  //
-      const bool low_key) noexcept
-  {
-    meta_.low_key = static_cast<uint32_t>(low_key);
-  }
-
-  /*##########################################################################*
-   * Public utilities for comparing keys
-   *##########################################################################*/
-
-  /**
-   * @param key A target key to be compared.
-   * @retval true If the key of this record is the same as a given one.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  HasSameKey(                //
-      const Key& key) const  //
-      -> bool
-  {
-    const auto rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    return !kLess(key, rec_key) && !kLess(rec_key, key);
-  }
-
-  /**
-   * @brief Check whether a given key is in the key range of this record.
-   *
-   * @param key A target key to be compared.
-   * @param closed A flag for indicating closed/open intervals (false checks
-   * keys just less than a given key).
-   * @retval true If the key is in the range (i.e., `low <= key < high` for
-   * closed intervals and `low < key <= high` for open ones).
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  Include(  //
-      const Key& key,
-      const bool closed) const  //
-      -> bool
-  {
-    const auto low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    if (kLess(key, low_key) || (!closed && !kLess(low_key, key))) return false;
-
-    const auto key_len = high_meta_.key_len;
-    if (key_len == 0) return true;
-
-    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return closed ? kLess(key, high_key) : !kLess(high_key, key);
-  }
-
-  /**
-   * @brief Check whether a given key is beyond the key range of this record.
-   *
-   * @param key A target key to be compared.
-   * @param closed A flag for indicating closed/open intervals (false checks
-   * keys just less than a given key).
-   * @retval true If a given key is greater than or equal to (or greater than
-   * for open intervals) the highest key.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  IsInSibling(  //
-      const Key& key,
-      const bool closed) const  //
-      -> bool
-  {
-    const auto key_len = high_meta_.key_len;
-    if (key_len == 0) return false;
-
-    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return closed ? !kLess(key, high_key) : kLess(high_key, key);
-  }
-
-  /**
-   * @retval true If the key range of this record has no upper bound.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  constexpr auto
-  IsRightmost() const noexcept  //
-      -> bool
-  {
-    return high_meta_.key_len == 0;
-  }
-
-  /*##########################################################################*
-   * Public utilities for consolidation
-   *##########################################################################*/
-
-  /**
-   * @brief Insert this delta record to a given container.
-   *
-   * @param arr An array of sorted records into which this record is inserted.
-   * @param[in,out] count The number of delta records.
-   */
-  void
-  AddByInsertionSortTo(  //
-      std::array<Record, kMaxDeltaRecordNum>& arr,
-      size_t& count) const
-  {
-    // refer to a variable-length key in place to avoid copying it
-    Record cur{Key{}, this};
-    if constexpr (IsVarLenData<Key>()) {
-      using KeyWOPtr = std::remove_pointer_t<Key>;
-      cur.key = const_cast<Key>(static_cast<const KeyWOPtr*>(GetKeyAddr(meta_)));  // only read
-    } else {
-      cur.key = GetKey();
-    }
-
-    // search an inserting position
-    size_t i = 0;
-    for (; i < count && kLess(arr[i].key, cur.key); ++i) {
-      // skip lower keys
-    }
-
-    // shift upper records if needed
-    if (i >= count) {  // push back a new record
-      ++count;
-    } else if (kLess(cur.key, arr[i].key)) {  // insert a new record
-      memmove(&(arr[i + 1]), &(arr[i]), sizeof(Record) * (count - i));
-      ++count;
-    } else {  // there is the latest record
-      return;
-    }
-    arr[i] = std::move(cur);
-  }
-
-  /*##########################################################################*
-   * Public class definitions
-   *##########################################################################*/
-
-  struct Record {
-    /// @brief The key of a delta record.
-    /// @note For variable-length keys, this refers to the key region in the
-    /// delta record.
-    Key key;
-
-    /// @brief The address of a delta record.
-    const DeltaRecord* ptr;
-  };
 
  private:
   /*##########################################################################*
@@ -951,7 +937,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
    * Static assertions
    *##########################################################################*/
 
-  // the states of merge-operations must be aligned for atomic operations.
+  // the states of merge-operations must be aligned for atomic operations
   static_assert((kHeaderSize + kPtrLen) % std::atomic_ref<uint64_t>::required_alignment == 0);
 
   /*##########################################################################*

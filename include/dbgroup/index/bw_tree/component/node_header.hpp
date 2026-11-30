@@ -229,7 +229,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /*##########################################################################*
-   * Public utilities for comparing keys
+   * Public utilities
    *##########################################################################*/
 
   /**
@@ -273,10 +273,6 @@ class NodeHeader : public PageHeader<Key, Comp>
     return closed ? !kLess(key, high_key) : kLess(high_key, key);
   }
 
-  /*##########################################################################*
-   * Public utilities
-   *##########################################################################*/
-
   /**
    * @brief Get the position of a specified key by using binary search.
    *
@@ -316,7 +312,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /*##########################################################################*
-   * Public utilities for consolidation
+   * Public SMO utilities
    *##########################################################################*/
 
   /**
@@ -459,7 +455,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /*##########################################################################*
-   * Public bulkload APIs
+   * Public bulkload utilities
    *##########################################################################*/
 
   /**
@@ -713,6 +709,10 @@ class NodeHeader : public PageHeader<Key, Comp>
     usage_ += key_len;
   }
 
+  /*##########################################################################*
+   * Internal utilities
+   *##########################################################################*/
+
   /**
    * @brief Add a record into the bottom of a record block.
    *
@@ -739,33 +739,7 @@ class NodeHeader : public PageHeader<Key, Comp>
     usage_ += kMetaSize + rec_len;
   }
 
-  /*##########################################################################*
-   * Internal member variables
-   *##########################################################################*/
-
-  /// @brief The page size of this node.
-  uint32_t page_size_ : 17 {};
-
-  /// @brief The length of a highest key (stored at the end of a page).
-  uint32_t hk_len_ : 15 {};
-
-  /// @brief The bottom offset of a record block.
-  uint32_t offset_ : 17 {};
-
-  /// @brief A flag for indicating the leftmost node in its level.
-  uint32_t leftmost_ : 1 {};
-
-  /// @brief A reserved region.
-  uint32_t : 14;
-
-  /// @brief An actual data block (it starts with record metadata).
-  Metadata meta_arr_[0];
-
  private:
-  /*##########################################################################*
-   * Internal utilities
-   *##########################################################################*/
-
   /**
    * @brief Copy a record into an empty node as its lowest key.
    *
@@ -821,6 +795,29 @@ class NodeHeader : public PageHeader<Key, Comp>
     dest->live_num_ += static_cast<uint64_t>(!meta.deleted);
     dest->usage_ += kMetaSize + rec_len;
   }
+
+ protected:
+  /*##########################################################################*
+   * Internal member variables
+   *##########################################################################*/
+
+  /// @brief The page size of this node.
+  uint32_t page_size_ : 17 {};
+
+  /// @brief The length of a highest key (stored at the end of a page).
+  uint32_t hk_len_ : 15 {};
+
+  /// @brief The bottom offset of a record block.
+  uint32_t offset_ : 17 {};
+
+  /// @brief A flag for indicating the leftmost node in its level.
+  uint32_t leftmost_ : 1 {};
+
+  /// @brief A reserved region.
+  uint32_t : 14;
+
+  /// @brief An actual data block (it starts with record metadata).
+  Metadata meta_arr_[0];
 };
 
 }  // namespace dbgroup::index::bw_tree::component

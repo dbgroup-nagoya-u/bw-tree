@@ -104,6 +104,10 @@ class LeafNode : public NodeHeader<Key, Comp>
     return this->GetLiveRecordCount() == 0;
   }
 
+  /*##########################################################################*
+   * Public utilities
+   *##########################################################################*/
+
   /**
    * @brief Copy a payload in a target record into a given buffer.
    *
@@ -154,7 +158,7 @@ class LeafNode : public NodeHeader<Key, Comp>
   }
 
   /*##########################################################################*
-   * Public bulkload APIs
+   * Public bulkload utilities
    *##########################################################################*/
 
   /**
