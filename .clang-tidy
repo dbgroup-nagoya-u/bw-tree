@@ -57,7 +57,7 @@ performance-*,
 -performance-enum-size,
 -performance-no-int-to-ptr,'
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*include/.*'
+HeaderFilterRegex: '.*/include/dbgroup/index/bw_tree/.*'
 FormatStyle:     none
 CheckOptions:
   - key:             readability-identifier-naming.ClassCase
@@ -86,6 +86,10 @@ CheckOptions:
     value:           lower_case
   - key:             readability-identifier-naming.StaticVariableCase
     value:           lower_case
+  - key:             readability-identifier-naming.ClassMemberCase
+    value:           lower_case
+  - key:             readability-identifier-naming.ClassMemberSuffix
+    value:           _
   - key:             cert-dcl16-c.NewSuffixes
     value:           'L;LL;LU;LLU'
   - key:             cert-oop54-cpp.WarnOnlyIfThisHasSuspiciousField

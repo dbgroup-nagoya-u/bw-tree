@@ -2911,7 +2911,7 @@ class BwTree
   /// keys/payloads).
   /// @note This is a raw pointer for accessing it without any initialization
   /// guard, and it is freed by a cleaner in `FreeDelta` when a thread exits.
-  inline static thread_local void* tls_delta_page_{};  // NOLINT
+  inline static thread_local void* tls_delta_page_{};
 };
 
 /**
