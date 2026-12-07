@@ -658,8 +658,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @param meta Metadata of a corresponding record.
    * @return A target key.
-   * @note For variable-length keys, the returned key refers to a thread-local
-   * buffer.
+   * @note For variable-length keys, the returned key may refer to a
+   * thread-local buffer (see `LoadKey`).
    */
   [[nodiscard]]
   auto

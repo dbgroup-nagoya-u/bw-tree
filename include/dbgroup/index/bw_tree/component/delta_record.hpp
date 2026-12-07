@@ -459,8 +459,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @return A key in this record.
-   * @note For variable-length keys, the returned key refers to a thread-local
-   * buffer.
+   * @note For variable-length keys, the returned key may refer to a
+   * thread-local buffer (see `LoadKey`).
    */
   [[nodiscard]]
   auto

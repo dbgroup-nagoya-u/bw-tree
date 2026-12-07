@@ -98,6 +98,8 @@ enum DeltaType : uint16_t {
  *
  * Each ID has its own buffer, and so keys loaded with different IDs do not
  * overwrite each other.
+ * @note These buffers are only used for keys whose alignments are greater
+ * than one (see `LoadKey`).
  */
 enum KeyBufID : size_t {
   /// @brief A buffer for the lowest keys of base nodes.
@@ -200,8 +202,11 @@ using AddGCTarget_t = typename AddGCTarget<GC, Target>::type;
  * @param addr The address of a target key.
  * @param key_len The length of a target key.
  * @return A loaded key.
- * @note For variable-length keys, the returned key refers to a thread-local
- * buffer, so it is valid until this function is called with the same buffer ID.
+ * @note For variable-length keys whose alignments are one, the returned key
+ * refers to the given address in place, so it is valid while the page is
+ * protected by GC. For the other variable-length keys, the returned key refers
+ * to a thread-local buffer (keys in pages may be misaligned), so it is valid
+ * until this function is called with the same buffer ID.
  */
 template <class Key, KeyBufID kBufID>
 auto
@@ -212,10 +217,17 @@ LoadKey(  //
 {
   if constexpr (IsVarLenData<Key>()) {
     using KeyWOPtr = std::remove_pointer_t<Key>;
-    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
-    auto* buf = static_cast<void*>(&tls_key);
-    std::memcpy(buf, addr, key_len);
-    return static_cast<Key>(buf);
+    if constexpr (alignof(KeyWOPtr) == 1) {
+      // keys in pages are not modified after publication and are protected by
+      // GC, so refer to them in place (comparators only read keys)
+      return const_cast<Key>(static_cast<const KeyWOPtr*>(addr));
+    } else {
+      // keys in pages may be misaligned, so copy them into an aligned buffer
+      alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
+      auto* buf = static_cast<void*>(&tls_key);
+      std::memcpy(buf, addr, key_len);
+      return static_cast<Key>(buf);
+    }
   } else {
     Key key;
     std::memcpy(static_cast<void*>(&key), addr, sizeof(Key));

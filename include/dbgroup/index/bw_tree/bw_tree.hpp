@@ -2028,7 +2028,8 @@ class BwTree
     const auto level = node->GetLevel() + 1;
 
     // copy the separator key because helping other threads while searching the
-    // parent may overwrite thread-local buffers for variable-length keys
+    // parent may overwrite thread-local buffers for variable-length keys (see
+    // `component::LoadKey`)
     alignas(alignof(KeyWOPtr)) std::byte key_buf[kMaxKeyLen];
     const auto key = CopyLowKey(node, key_buf);
     SiblingMoves moves{};
@@ -2338,7 +2339,8 @@ class BwTree
     const auto level = removed_node->GetLevel() + 1;
 
     // copy the deleted key because helping other threads while searching the
-    // parent may overwrite thread-local buffers for variable-length keys
+    // parent may overwrite thread-local buffers for variable-length keys (see
+    // `component::LoadKey`)
     alignas(alignof(KeyWOPtr)) std::byte key_buf[kMaxKeyLen];
     const auto del_key = CopyLowKey(removed_node, key_buf);
     auto deleted = false;
