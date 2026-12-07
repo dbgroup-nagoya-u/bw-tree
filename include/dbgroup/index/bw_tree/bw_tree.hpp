@@ -25,7 +25,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -45,7 +44,6 @@
 #include <dbgroup/lock/utility.hpp>
 #include <dbgroup/memory/epoch_based_gc.hpp>
 #include <dbgroup/memory/mapping_table.hpp>
-#include <dbgroup/thread/epoch_guard.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -55,6 +53,8 @@
 #include "dbgroup/index/bw_tree/component/leaf_node.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 #include "dbgroup/index/bw_tree/component/page_header.hpp"
+#include "dbgroup/index/bw_tree/component/read_only.hpp"
+#include "dbgroup/index/bw_tree/iterator.hpp"
 #include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree
@@ -136,7 +136,8 @@ class BwTree
   using DeltaChain = component::DeltaChain<Key, Comp>;
   using NodeGC = GC;
   using MappingTable = ::dbgroup::memory::MappingTable<NodeGC>;
-  using EpochGuard = ::dbgroup::thread::EpochGuard;
+  using ReadOnlyOps = component::ReadOnly<Key, Comp, GC>;
+  using SiblingMoves = component::SiblingMoves;
   using ScanKey = std::optional<std::tuple<Key, size_t, bool>>;
   template <class Entry>
   using BulkIter = typename std::vector<Entry>::const_iterator;
@@ -160,10 +161,10 @@ class BwTree
    * @brief A class for iterating through scan results.
    *
    * @tparam kForward A flag for indicating forward or backward order.
-   * @note The APIs of this class are not thread-safe.
+   * @note See `::dbgroup::index::bw_tree::Iterator` for details.
    */
   template <bool kForward = true>
-  class Iterator;
+  using Iterator = ::dbgroup::index::bw_tree::Iterator<Key, Payload, Comp, GC, kForward>;
 
   /**
    * @brief A class for constructing Bw-trees with given parameters.
@@ -346,8 +347,9 @@ class BwTree
     const auto guard = gc_->CreateEpochGuard();
 
     std::vector<PageID> stack{};
+    stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    SearchNode<kForRead>(stack, key, kClosed, moves);
+    ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, kClosed, moves);
     return ReadPayload(key, stack, moves, out);
   }
 
@@ -367,24 +369,12 @@ class BwTree
   auto
   Scan(  //
       const ScanKey& begin_key = std::nullopt,
-      const ScanKey& end_key = std::nullopt)
+      const ScanKey& end_key = std::nullopt)  //
+      -> Iterator<true>
   {
     VerifyScanKeys(begin_key, end_key);
     auto guard = gc_->CreateEpochGuard();
-
-    const DeltaRec* head{};
-    if (begin_key) {
-      const auto& key = std::get<0>(*begin_key);
-      std::vector<PageID> stack{};
-      SiblingMoves moves{};
-      SearchNode<kForRead>(stack, key, kClosed, moves);
-      head = GetHeadForRead(key, kClosed, stack, moves);
-    } else {
-      head = mapping_table_->template Load<DeltaRec>(SearchLeftmostLeaf());
-    }
-
-    constexpr bool kForward = true;
-    return Iterator<kForward>{this, head, begin_key, end_key, std::move(guard)};
+    return Iterator<true>{begin_key, end_key, mapping_table_.get(), &root_, std::move(guard)};
   }
 
   /**
@@ -403,24 +393,12 @@ class BwTree
   auto
   ScanBackward(  //
       const ScanKey& begin_key = std::nullopt,
-      const ScanKey& end_key = std::nullopt)
+      const ScanKey& end_key = std::nullopt)  //
+      -> Iterator<false>
   {
     VerifyScanKeys(begin_key, end_key);
     auto guard = gc_->CreateEpochGuard();
-
-    const DeltaRec* head{};
-    std::vector<PageID> stack{};
-    if (end_key) {
-      const auto& [key, key_len, closed] = *end_key;
-      SiblingMoves moves{};
-      SearchNode<kForRead>(stack, key, closed, moves);
-      head = GetHeadForRead(key, closed, stack, moves);
-    } else {
-      head = SearchRightmostLeaf(stack);
-    }
-
-    constexpr bool kBackward = false;
-    return Iterator<kBackward>{this, head, end_key, begin_key, std::move(guard), std::move(stack)};
+    return Iterator<false>{begin_key, end_key, mapping_table_.get(), &root_, std::move(guard)};
   }
 
   /*##########################################################################*
@@ -491,6 +469,7 @@ class BwTree
     DeltaRec* merged_d = nullptr;
 
     std::vector<PageID> stack{};
+    stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
     SearchNode(stack, key, kClosed, moves);
     while (true) {
@@ -570,6 +549,7 @@ class BwTree
         DeltaRec{DeltaType::kInsert, key, key_len, GetSrcAddr(payload), pay_len};
 
     std::vector<PageID> stack{};
+    stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
     SearchNode(stack, key, kClosed, moves);
     while (true) {
@@ -638,6 +618,7 @@ class BwTree
     }
 
     std::vector<PageID> stack{};
+    stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
     SearchNode(stack, key, kClosed, moves);
     while (true) {
@@ -704,6 +685,7 @@ class BwTree
     auto* out = old ? old : &buf;
 
     std::vector<PageID> stack{};
+    stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
     SearchNode(stack, key, kClosed, moves);
     while (true) {
@@ -866,545 +848,6 @@ class BwTree
   /*##########################################################################*
    * Public type definitions
    *##########################################################################*/
-
-  template <bool kForward>
-  class Iterator
-  {
-    /*########################################################################*
-     * Internal types
-     *########################################################################*/
-
-    /// @brief A base node and the range of its records to be scanned.
-    struct BaseRange;
-
-   public:
-    /*########################################################################*
-     * Public constructors and assignment operators
-     *########################################################################*/
-
-    constexpr Iterator() = default;
-
-    /**
-     * @brief Construct a new iterator object.
-     *
-     * @param index A source index structure.
-     * @param head The head of a leaf node to begin scanning.
-     * @param start_key An optional key to start scanning.
-     * @param end_key An optional key to finish scanning.
-     * @param guard A guard instance to prevent nodes from being released.
-     * @param stack A stack of traversed nodes (used only in backward scans).
-     */
-    Iterator(  //
-        BwTree* index,
-        const DeltaRec* head,
-        const ScanKey& start_key,
-        ScanKey end_key,
-        EpochGuard guard,
-        std::vector<PageID> stack = {})
-        : index_{index}
-        , end_key_{std::move(end_key)}
-        , guard_{std::move(guard)}
-        , stack_{std::move(stack)}
-        , has_record_{true}
-    {
-      Initialize(head, start_key);
-      ++(*this);  // fetch the first record
-    }
-
-    Iterator(  //
-        Iterator&& obj) noexcept
-        : index_{obj.index_}
-        , end_key_{std::move(obj.end_key_)}
-        , guard_{std::move(obj.guard_)}
-        , stack_{std::move(obj.stack_)}
-        , has_record_{std::exchange(obj.has_record_, false)}
-        , is_end_{obj.is_end_}
-        , records_{obj.records_}
-        , delta_begin_{obj.delta_begin_}
-        , delta_end_{obj.delta_end_}
-        , nodes_{std::move(obj.nodes_)}
-        , bases_{std::move(obj.bases_)}
-        , base_idx_{obj.base_idx_}
-        , key_len_{obj.key_len_}
-        , pay_len_{obj.pay_len_}
-    {
-      std::memcpy(&key_[0], &(obj.key_[0]), kMaxKeySize);
-      std::memcpy(&payload_[0], &(obj.payload_[0]), kMaxPaySize);
-    }
-
-    auto
-    operator=(                    //
-        Iterator&& rhs) noexcept  //
-        -> Iterator&
-    {
-      index_ = rhs.index_;
-      end_key_ = std::move(rhs.end_key_);
-      guard_ = std::move(rhs.guard_);
-      stack_ = std::move(rhs.stack_);
-      has_record_ = std::exchange(rhs.has_record_, false);
-      is_end_ = rhs.is_end_;
-      records_ = rhs.records_;
-      delta_begin_ = rhs.delta_begin_;
-      delta_end_ = rhs.delta_end_;
-      nodes_ = std::move(rhs.nodes_);
-      bases_ = std::move(rhs.bases_);
-      base_idx_ = rhs.base_idx_;
-      key_len_ = rhs.key_len_;
-      pay_len_ = rhs.pay_len_;
-      std::memcpy(&key_[0], &(rhs.key_[0]), kMaxKeySize);
-      std::memcpy(&payload_[0], &(rhs.payload_[0]), kMaxPaySize);
-      return *this;
-    }
-
-    // forbid copying
-    Iterator(const Iterator&) = delete;
-    auto operator=(const Iterator&) -> Iterator& = delete;
-
-    /*########################################################################*
-     * Public destructors
-     *########################################################################*/
-
-    /**
-     * @brief Destroy the iterator object.
-     *
-     */
-    ~Iterator() = default;
-
-    /*########################################################################*
-     * Public operators for iterators
-     *########################################################################*/
-
-    /**
-     * @retval true If this iterator indicates a live record.
-     * @retval false Otherwise.
-     */
-    [[nodiscard]]
-    constexpr explicit
-    operator bool() const noexcept
-    {
-      return has_record_;
-    }
-
-    /**
-     * @return A pair of a key and a payload indicated by the iterator.
-     */
-    [[nodiscard]]
-    auto
-    operator*() const noexcept  //
-        -> std::pair<ReadOnly<Key>, ReadOnly<Payload>>
-    {
-      return {GetKey(), GetPayload()};
-    }
-
-    /**
-     * @brief Forward this iterator.
-     *
-     */
-    void
-    operator++()
-    {
-      while (true) {
-        // skip base nodes whose records have been scanned
-        for (; base_idx_ < bases_.size(); ++base_idx_) {
-          const auto& base = bases_[base_idx_];
-          if (base.begin < base.end) break;
-        }
-        auto* base = (base_idx_ < bases_.size()) ? &(bases_[base_idx_]) : nullptr;
-
-        if (delta_begin_ < delta_end_) {
-          const auto& [d_key, delta] = records_[kForward ? delta_begin_ : delta_end_ - 1];
-          if (base) {
-            const auto key = base->node->GetKey(kForward ? base->begin : base->end - 1);
-            if (Precede(key, d_key)) {  // the next record is in the base node
-              if (CopyBaseRecord(*base)) return;
-              continue;
-            }
-            if (!Precede(d_key, key)) {  // the record has been updated by the delta
-              PopBasePos(*base);
-            }
-          }
-
-          // the next record is in the delta records
-          if constexpr (kForward) {
-            ++delta_begin_;
-          } else {
-            --delta_end_;
-          }
-          if (delta->CopyRecordTo(&key_[0], key_len_, &payload_[0], pay_len_)) return;
-          continue;  // skip deleted records
-        }
-
-        if (base) {  // records remain only in base nodes
-          if (CopyBaseRecord(*base)) return;
-          continue;
-        }
-
-        if (is_end_) {  // reach the end position
-          has_record_ = false;
-          return;
-        }
-
-        // go to the next logical node with its separator key
-        const DeltaRec* head{};
-        auto closed = kClosed;
-        if constexpr (kForward) {
-          const auto* high_node = static_cast<const LeafNode*>(nodes_.front());
-          key_len_ = high_node->CopyHighKeyTo(&key_[0]);
-          head = index_->SiblingScan(high_node->template GetNext<PageID>(), GetSearchKey());
-        } else {
-          const auto* low_node = static_cast<const LeafNode*>(nodes_.back());
-          key_len_ = low_node->CopyLowKeyTo(&key_[0]);
-          head = index_->SiblingScanReverse(GetSearchKey(), stack_);
-          closed = kOpen;
-        }
-        Initialize(head, std::make_tuple(GetSearchKey(), key_len_, closed));
-      }
-    }
-
-    /*########################################################################*
-     * Public getters
-     *########################################################################*/
-
-    /**
-     * @return A key indicated by the iterator.
-     * @note For variable-length keys, this function returns the read-only
-     * pointer to an internal buffer, which is invalidated by forwarding or
-     * destructing this iterator.
-     */
-    [[nodiscard]]
-    auto
-    GetKey() const noexcept  //
-        -> ReadOnly<Key>
-    {
-      if constexpr (IsVarLenData<Key>()) {
-        return reinterpret_cast<ReadOnly<Key>>(&key_[0]);
-      } else {
-        return *reinterpret_cast<const Key*>(&key_[0]);
-      }
-    }
-
-    /**
-     * @return A payload indicated by the iterator.
-     * @note For variable-length payloads, this function returns the read-only
-     * pointer to an internal buffer, which is invalidated by forwarding or
-     * destructing this iterator.
-     */
-    [[nodiscard]]
-    auto
-    GetPayload() const noexcept  //
-        -> ReadOnly<Payload>
-    {
-      if constexpr (IsVarLenData<Payload>()) {
-        return reinterpret_cast<ReadOnly<Payload>>(&payload_[0]);
-      } else {
-        return *reinterpret_cast<const Payload*>(&payload_[0]);
-      }
-    }
-
-    /**
-     * @return The length of a key indicated by the iterator.
-     */
-    [[nodiscard]]
-    constexpr auto
-    GetKeyLength() const noexcept  //
-        -> size_t
-    {
-      return key_len_;
-    }
-
-    /**
-     * @return The length of a payload indicated by the iterator.
-     */
-    [[nodiscard]]
-    constexpr auto
-    GetPayloadLength() const noexcept  //
-        -> size_t
-    {
-      return pay_len_;
-    }
-
-   private:
-    /*########################################################################*
-     * Internal constants
-     *########################################################################*/
-
-    /// @brief The maximum length of keys.
-    static constexpr size_t kMaxKeySize = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
-
-    /// @brief The maximum length of payloads.
-    static constexpr size_t kMaxPaySize =
-        IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
-
-    /// @brief A comparator for keys.
-    static constexpr Comp kLess{};
-
-    /*########################################################################*
-     * Internal utilities
-     *########################################################################*/
-
-    /**
-     * @return The current key for searching the next logical node.
-     * @note Search functions in this tree receive keys as `Key`, so this
-     * function returns the internal buffer without `const` for variable-length
-     * keys.
-     */
-    [[nodiscard]]
-    auto
-    GetSearchKey() noexcept  //
-        -> Key
-    {
-      if constexpr (IsVarLenData<Key>()) {
-        return reinterpret_cast<Key>(&key_[0]);
-      } else {
-        return *reinterpret_cast<const Key*>(&key_[0]);
-      }
-    }
-
-    /**
-     * @param lhs A key to be compared.
-     * @param rhs Another key to be compared.
-     * @retval true If `lhs` is scanned before `rhs`.
-     * @retval false Otherwise.
-     */
-    [[nodiscard]]
-    static constexpr auto
-    Precede(  //
-        const Key& lhs,
-        const Key& rhs)  //
-        -> bool
-    {
-      if constexpr (kForward) {
-        return kLess(lhs, rhs);
-      } else {
-        return kLess(rhs, lhs);
-      }
-    }
-
-    /**
-     * @brief Prepare the records of a given logical node for scanning.
-     *
-     * @param head The head of a target logical node.
-     * @param start_key An optional key to start scanning in the node.
-     * @note This function does not merge records; base and delta records are
-     * merged in forwarding this iterator.
-     */
-    void
-    Initialize(  //
-        const DeltaRec* head,
-        const ScanKey& start_key)
-    {
-      nodes_.clear();
-      delta_begin_ = 0;
-      delta_end_ = DeltaChain::Sort(head, records_, nodes_);
-
-      // check whether this logical node includes the end of scanning
-      if constexpr (kForward) {
-        const auto* high_node = static_cast<const LeafNode*>(nodes_.front());
-        const auto high_key = high_node->GetHighKey();
-        is_end_ = !high_key;
-        if (high_key && end_key_) {
-          const auto& [e_key, e_len, e_closed] = *end_key_;
-          is_end_ = e_closed ? kLess(e_key, *high_key) : !kLess(*high_key, e_key);
-        }
-      } else {
-        const auto* low_node = static_cast<const LeafNode*>(nodes_.back());
-        is_end_ = low_node->IsLeftmost();
-        if (!is_end_ && end_key_) {
-          is_end_ = !kLess(std::get<0>(*end_key_), low_node->GetLowKey());
-        }
-      }
-
-      // compute the scan ranges of delta records
-      // NOTE: GCC reports false positives for the copied optional keys.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#endif
-      ScanKey low_key = start_key;
-      ScanKey high_key = is_end_ ? end_key_ : std::nullopt;
-      if constexpr (!kForward) {
-        std::swap(low_key, high_key);
-      }
-      if (low_key) {
-        const auto& [key, key_len, closed] = *low_key;
-        delta_begin_ = SearchDeltaPos(key, !closed);
-      }
-      if (high_key) {
-        const auto& [key, key_len, closed] = *high_key;
-        delta_end_ = SearchDeltaPos(key, closed);
-      }
-
-      // compute the scan ranges of base nodes in scanning order
-      bases_.clear();
-      base_idx_ = 0;
-      const auto node_num = nodes_.size();
-      for (size_t i = 0; i < node_num; ++i) {
-        const auto* node = static_cast<const LeafNode*>(nodes_[kForward ? node_num - 1 - i : i]);
-        auto& base = bases_.emplace_back(BaseRange{node, 0, node->GetRecordCount()});
-        if (low_key) {
-          const auto& [key, key_len, closed] = *low_key;
-          base.begin = SearchBasePos(node, key, !closed);
-        }
-        if (high_key) {
-          const auto& [key, key_len, closed] = *high_key;
-          base.end = SearchBasePos(node, key, closed);
-        }
-      }
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-    }
-
-    /**
-     * @param key A search key.
-     * @param include_eq A flag for counting records with the same key.
-     * @return The number of sorted delta records whose keys are less than (or
-     * equal to if `include_eq` is true) a given key.
-     * @note This function must be called before narrowing the scan range of
-     * delta records.
-     */
-    [[nodiscard]]
-    auto
-    SearchDeltaPos(  //
-        const Key& key,
-        const bool include_eq) const  //
-        -> size_t
-    {
-      size_t pos = 0;
-      for (; pos < delta_end_; ++pos) {
-        const auto& d_key = records_[pos].key;
-        if (kLess(key, d_key) || (!include_eq && !kLess(d_key, key))) break;
-      }
-      return pos;
-    }
-
-    /**
-     * @param node A base node.
-     * @param key A search key.
-     * @param include_eq A flag for counting a record with the same key.
-     * @return The number of records in a given node whose keys are less than
-     * (or equal to if `include_eq` is true) a given key.
-     * @note A logically deleted record with the same key is not counted, but
-     * it is skipped in scanning.
-     */
-    [[nodiscard]]
-    static auto
-    SearchBasePos(  //
-        const LeafNode* node,
-        const Key& key,
-        const bool include_eq)  //
-        -> size_t
-    {
-      const auto [rc, pos] = node->SearchRecord(key);
-      return pos + static_cast<size_t>(include_eq && rc == ReturnCode::kRecordFound);
-    }
-
-    /**
-     * @brief Remove the next record from the scan range of a base node.
-     *
-     * @param base A base node and its scan range.
-     * @return The position of the removed record.
-     */
-    static constexpr auto
-    PopBasePos(                    //
-        BaseRange& base) noexcept  //
-        -> size_t
-    {
-      if constexpr (kForward) {
-        return base.begin++;
-      } else {
-        return --base.end;
-      }
-    }
-
-    /**
-     * @brief Copy the next record in a base node and remove it from the scan
-     * range.
-     *
-     * @param base A base node and its scan range.
-     * @retval true If the record is live.
-     * @retval false If the record is logically deleted.
-     */
-    auto
-    CopyBaseRecord(                //
-        BaseRange& base) noexcept  //
-        -> bool
-    {
-      const auto pos = PopBasePos(base);
-      return base.node->CopyRecordTo(pos, &key_[0], key_len_, &payload_[0], pay_len_);
-    }
-
-    /*########################################################################*
-     * Internal class definitions
-     *########################################################################*/
-
-    struct BaseRange {
-      /// @brief A base node in a logical node.
-      const LeafNode* node{};
-
-      /// @brief The begin position of the remaining records.
-      size_t begin{};
-
-      /// @brief The end position of the remaining records.
-      size_t end{};
-    };
-
-    /*########################################################################*
-     * Internal member variables
-     *########################################################################*/
-
-    /// @brief A source index structure.
-    BwTree* index_{};
-
-    /// @brief The key to finish scanning (i.e., the begin key for backward
-    /// scans).
-    ScanKey end_key_{};
-
-    /// @brief A guard instance to prevent nodes from being released.
-    EpochGuard guard_{};
-
-    /// @brief A stack of traversed nodes.
-    /// @note This field is only used for backward scans.
-    std::vector<PageID> stack_{};
-
-    /// @brief A flag for indicating whether this iterator has a live record.
-    bool has_record_{};
-
-    /// @brief A flag for indicating whether the current logical node includes
-    /// the end of scanning.
-    bool is_end_{};
-
-    /// @brief The sorted delta records in the current logical node.
-    std::array<Record, kMaxDeltaRecordNum> records_;
-
-    /// @brief The begin position of the remaining delta records.
-    size_t delta_begin_{};
-
-    /// @brief The end position of the remaining delta records.
-    size_t delta_end_{};
-
-    /// @brief The base nodes in the current logical node (from the highest
-    /// one).
-    std::vector<const Header*> nodes_{};
-
-    /// @brief The base nodes and their scan ranges in scanning order.
-    std::vector<BaseRange> bases_{};
-
-    /// @brief The index of the current base node.
-    size_t base_idx_{};
-
-    /// @brief The key of the current record.
-    alignas(alignof(KeyWOPtr)) std::byte key_[kMaxKeySize];
-
-    /// @brief The length of the current key.
-    size_t key_len_{};
-
-    /// @brief The payload of the current record.
-    alignas(alignof(WOPtr<Payload>)) std::byte payload_[kMaxPaySize];
-
-    /// @brief The length of the current payload.
-    size_t pay_len_{};
-  };
 
   class Builder
   {
@@ -1626,15 +1069,6 @@ class BwTree
   struct DeltaPageCleaner;
 
   /**
-   * @brief A struct for counting horizontal moves via side links in a search.
-   *
-   * If a search moves horizontally more than `kMaxSiblingMoves` times, it
-   * traverses the tree from the root again only once (e.g., because
-   * index-entries of split nodes have not been inserted yet).
-   */
-  struct SiblingMoves;
-
-  /**
    * @brief An internal enum for distinguishing a partial SMO status.
    *
    */
@@ -1654,17 +1088,10 @@ class BwTree
    *##########################################################################*/
 
   /// @brief An expected maximum height of a tree.
-  static constexpr size_t kExpectedTreeHeight = 8;
+  static constexpr size_t kExpectedTreeHeight = component::kExpectedTreeHeight;
 
   /// @brief A flag for allowing merging in SMOs.
   static constexpr bool kAllowMerge = true;
-
-  /// @brief A flag for read-only searches.
-  static constexpr bool kForRead = true;
-
-  /// @brief The maximum number of horizontal moves before traversing the tree
-  /// from the root again.
-  static constexpr size_t kMaxSiblingMoves = 4;
 
   /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarKeySize : sizeof(Key);
@@ -1998,8 +1425,6 @@ class BwTree
    * root. Otherwise, this function resumes searching from the top node in the
    * stack.
    *
-   * @tparam kReadOnly A flag for read-only searches, which neither wait for
-   * nor help other threads.
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in] key A search key.
    * @param[in] closed A flag for indicating closed/open-interval.
@@ -2009,7 +1434,6 @@ class BwTree
    * @retval false If this tree does not have the target level (the stack is
    * empty).
    */
-  template <bool kReadOnly = false>
   auto
   SearchNode(  //
       std::vector<PageID>& stack,
@@ -2019,7 +1443,6 @@ class BwTree
       const size_t level = 0)  //
       -> bool
   {
-    stack.reserve(kExpectedTreeHeight);
     while (true) {
       if (stack.empty()) {
         const auto root_pid = root_.load(kRelaxed);
@@ -2033,7 +1456,7 @@ class BwTree
         stack.clear();
         continue;
       }
-      SearchChild<kReadOnly>(key, closed, stack, moves);
+      SearchChild(key, closed, stack, moves);
     }
   }
 
@@ -2043,11 +1466,8 @@ class BwTree
    * If the top node has been removed by other SMOs, this function resumes
    * searching from its left sibling node. If the top node is merging its right
    * sibling and the key is in the right sibling, this function waits for
-   * merging by retrying (and aborts the merging after a deadline). Read-only
-   * searches read the right sibling instead of waiting.
+   * merging by retrying (and aborts the merging after a deadline).
    *
-   * @tparam kReadOnly A flag for read-only searches, which neither wait for
-   * nor help other threads.
    * @param key A search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
@@ -2057,7 +1477,6 @@ class BwTree
    * @note If this search moves horizontally too many times, this function
    * clears the stack to traverse the tree from the root again.
    */
-  template <bool kReadOnly>
   void
   SearchChild(  //
       const Key& key,
@@ -2069,16 +1488,8 @@ class BwTree
     for (uintptr_t out_ptr{}; true;) {
       const auto rc = DeltaChain::SearchChildNode(head, key, closed, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        if constexpr (kReadOnly) {
-          head = MoveToSiblingForRead(out_ptr, &key, closed, stack, moves);
-          if (stack.empty()) return;  // traverse the tree from the root again
-          if (!head) {
-            head = mapping_table_->template Load<DeltaRec>(stack.back());
-          }
-        } else {
-          if (MoveToSibling(out_ptr, &key, closed, stack, moves)) return;
-          head = mapping_table_->template Load<DeltaRec>(stack.back());
-        }
+        if (MoveToSibling(out_ptr, &key, closed, stack, moves)) return;
+        head = mapping_table_->template Load<DeltaRec>(stack.back());
         continue;
       }
 
@@ -2125,89 +1536,12 @@ class BwTree
     const auto* head = mapping_table_->template Load<DeltaRec>(cur_pid);
     if (head->GetDeltaType() == DeltaType::kRemoveNode  //
         && head->template GetPayload<PageID>() == pid   //
-        && IsMergeAborted(cur_pid, head, key, closed)) {
+        && ReadOnlyOps::IsMergeAborted(*mapping_table_, cur_pid, head, key, closed)) {
       RestoreRemovedNode(cur_pid, head);
       return false;  // retry the restored node
     }
 
-    return MoveTo(pid, stack, moves);
-  }
-
-  /**
-   * @brief Move a read-only search to a sibling node without waiting for or
-   * helping other threads.
-   *
-   * @param pid The page ID of a node to be searched next.
-   * @param key A search key (`nullptr` for searching the rightmost node).
-   * @param closed A flag for indicating closed/open-interval.
-   * @param stack A stack of traversed nodes.
-   * @param moves The horizontal moves of this search.
-   * @return A consolidated node to be read instead of the top node in the
-   * stack (`nullptr` if the search has moved to the sibling node or the stack
-   * has been cleared to traverse the tree from the root again).
-   * @note While a node is reserved for merging or its merging has been aborted
-   * without restoring the right sibling, writes for the right sibling wait, and
-   * so the consolidated node under the remove-node delta is the latest version
-   * of the right sibling.
-   */
-  auto
-  MoveToSiblingForRead(  //
-      const PageID pid,
-      const Key* key,
-      const bool closed,
-      std::vector<PageID>& stack,
-      SiblingMoves& moves)  //
-      -> const DeltaRec*
-  {
-    const auto cur_pid = stack.back();
-    const auto* head = mapping_table_->template Load<DeltaRec>(cur_pid);
-    auto next_pid = pid;
-    if (pid == cur_pid) {  // the node is merging its right sibling
-      const auto* reserve_d = DeltaChain::GetReservation(head);
-      if (!reserve_d) return nullptr;  // merging has been completed or aborted
-
-      // read the right sibling directly instead of waiting for merging
-      next_pid = reserve_d->template GetNext<const NodeHeader*>()->template GetNext<PageID>();
-      const auto* r_head = mapping_table_->template Load<DeltaRec>(next_pid);
-      if (r_head->GetDeltaType() == DeltaType::kRemoveNode
-          && r_head->template GetPayload<PageID>() == cur_pid) {
-        return r_head->GetNext();
-      }
-    } else if (head->GetDeltaType() == DeltaType::kRemoveNode  //
-               && head->template GetPayload<PageID>() == pid   //
-               && IsMergeAborted(cur_pid, head, key, closed)) {
-      return head->GetNext();  // read the removed node without restoring it
-    }
-
-    MoveTo(next_pid, stack, moves);
-    return nullptr;
-  }
-
-  /**
-   * @brief Move a search to a given node and count the horizontal move.
-   *
-   * @param pid The page ID of a node to be searched next.
-   * @param stack A stack of traversed nodes.
-   * @param moves The horizontal moves of this search.
-   * @retval true If the search should traverse the tree from the root again
-   * (the stack is cleared).
-   * @retval false Otherwise.
-   */
-  static auto
-  MoveTo(  //
-      const PageID pid,
-      std::vector<PageID>& stack,
-      SiblingMoves& moves)  //
-      -> bool
-  {
-    moves.AddMove();
-    if (moves.NeedTraverseFromRoot()) {
-      moves.traversed_from_root = true;  // traverse from the root only once
-      stack.clear();
-      return true;
-    }
-    stack.back() = pid;
-    return false;
+    return ReadOnlyOps::MoveTo(pid, stack, moves);
   }
 
   /**
@@ -2238,44 +1572,6 @@ class BwTree
       if (reserve_d->TryAcquireHelp(count)) break;  // otherwise, another thread is helping
     }
     TryAbortMerge(pid, reserve_d);  // the merging thread may be stalled
-  }
-
-  /**
-   * @brief Check whether the merge-operation of a removed node has been
-   * aborted.
-   *
-   * This function follows side links for a given key from the left node of
-   * the removed node. Since no side link points to a node whose merging has
-   * been committed, reaching the removed node means that merging has been
-   * aborted.
-   *
-   * @param r_pid The page ID of a removed node.
-   * @param remove_d The remove-node delta of the node.
-   * @param key A search key (`nullptr` for searching the rightmost node).
-   * @param closed A flag for indicating closed/open-interval.
-   * @retval true If merging has been aborted.
-   * @retval false If merging has been committed, it is in progress, or this
-   * function gives up following side links.
-   */
-  auto
-  IsMergeAborted(  //
-      const PageID r_pid,
-      const DeltaRec* remove_d,
-      const Key* key,
-      const bool closed)  //
-      -> bool
-  {
-    auto pid = remove_d->template GetPayload<PageID>();
-    for (size_t i = 0; i <= kMaxSiblingMoves; ++i) {
-      const auto* head = mapping_table_->template Load<DeltaRec>(pid);
-      uintptr_t out_ptr{};
-      const auto rc = key ? DeltaChain::Validate(head, *key, closed, out_ptr)
-                          : DeltaChain::SearchRightmost(head, out_ptr);
-      if (rc != ReturnCode::kKeyIsInSibling || out_ptr == pid) return false;
-      if (out_ptr == r_pid) return true;
-      pid = out_ptr;
-    }
-    return false;  // the caller will check the removed node again
   }
 
   /**
@@ -2311,10 +1607,11 @@ class BwTree
           return false;
         }
         [[unlikely]] case ReturnCode::kKeyIsInSibling: {
-          head = MoveToSiblingForRead(out_ptr, &key, kClosed, stack, moves);
+          head = ReadOnlyOps::MoveToSibling(  //
+              *mapping_table_, out_ptr, &key, kClosed, stack, moves);
           if (!head) {
             if (stack.empty()) {
-              SearchNode<kForRead>(stack, key, kClosed, moves);
+              ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, kClosed, moves);
             }
             head = mapping_table_->template Load<DeltaRec>(stack.back());
           }
@@ -2427,44 +1724,6 @@ class BwTree
   }
 
   /**
-   * @brief Get the head pointer of a logical node for reading it.
-   *
-   * Unlike `GetHead`, this function neither waits for nor helps other threads,
-   * and so it may return a frozen delta chain or a consolidated node under a
-   * remove-node delta.
-   *
-   * @param key A search key.
-   * @param closed A flag for indicating closed/open-interval.
-   * @param stack A stack of traversed nodes.
-   * @param moves The horizontal moves of this search.
-   * @return The head of this logical node.
-   */
-  auto
-  GetHeadForRead(  //
-      const Key& key,
-      const bool closed,
-      std::vector<PageID>& stack,
-      SiblingMoves& moves)  //
-      -> const DeltaRec*
-  {
-    const auto* head = mapping_table_->template Load<DeltaRec>(stack.back());
-    for (uintptr_t out_ptr{}; true;) {
-      if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
-          [[likely]] {
-        return head;
-      }
-      const auto level = head->GetLevel();
-      head = MoveToSiblingForRead(out_ptr, &key, closed, stack, moves);
-      if (!head) {
-        if (stack.empty()) {
-          SearchNode<kForRead>(stack, key, closed, moves, level);
-        }
-        head = mapping_table_->template Load<DeltaRec>(stack.back());
-      }
-    }
-  }
-
-  /**
    * @brief Load a head of a delta chain in the top node of a given stack.
    *
    * If the node is frozen by other SMOs, this function waits for them until a
@@ -2516,128 +1775,6 @@ class BwTree
       }
       if (is_valid()) return head;
     }
-  }
-
-  /*##########################################################################*
-   * Internal scan utilities
-   *##########################################################################*/
-
-  /**
-   * @brief Search the leftmost leaf node in this tree.
-   *
-   * @return The page ID of the leftmost leaf node.
-   * @note The leftmost node in each level is never removed, and so this
-   * function only follows the leftmost child of each bottom base node.
-   */
-  [[nodiscard]]
-  auto
-  SearchLeftmostLeaf() const noexcept  //
-      -> PageID
-  {
-    auto pid = root_.load(kRelaxed);
-    while (true) {
-      const auto* head = mapping_table_->template Load<DeltaRec>(pid);
-      if (head->GetLevel() == 0) return pid;
-      pid = static_cast<const InnerNode*>(DeltaChain::GetBaseNode(head))->GetLeftmostChild();
-    }
-  }
-
-  /**
-   * @brief Search the rightmost leaf node in this tree.
-   *
-   * @param[out] stack A stack of traversed nodes.
-   * @return The head of the rightmost leaf node.
-   */
-  auto
-  SearchRightmostLeaf(             //
-      std::vector<PageID>& stack)  //
-      -> const DeltaRec*
-  {
-    stack.reserve(kExpectedTreeHeight);
-    stack.emplace_back(root_.load(kRelaxed));
-    SiblingMoves moves{};
-    const auto* head = mapping_table_->template Load<DeltaRec>(stack.back());
-    for (uintptr_t out_ptr{}; true;) {
-      const auto is_leaf = head->GetLevel() == 0;
-      const auto rc = DeltaChain::SearchRightmost(head, out_ptr);
-      if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        head = MoveToSiblingForRead(out_ptr, nullptr, kClosed, stack, moves);
-        if (!head) {
-          if (stack.empty()) {
-            stack.emplace_back(root_.load(kRelaxed));
-          }
-          head = mapping_table_->template Load<DeltaRec>(stack.back());
-        }
-        continue;
-      }
-
-      if (rc == ReturnCode::kRecordFound) {
-        const auto* entry_d = reinterpret_cast<const DeltaRec*>(out_ptr);
-        stack.emplace_back(entry_d->template GetPayload<PageID>());
-      } else {  // reach a base node
-        if (is_leaf) return head;
-        const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
-        stack.emplace_back(node->GetChild(node->GetRecordCount() - 1));
-      }
-      head = mapping_table_->template Load<DeltaRec>(stack.back());
-    }
-  }
-
-  /**
-   * @brief Get the head of a sibling node for continuing a scan.
-   *
-   * @param pid The page ID of a sibling node.
-   * @param key A begin key (i.e., the highest key of the previous node).
-   * @return The head of a logical node that includes the begin key.
-   * @note If the sibling node has been merged into its left sibling, this
-   * function returns the head of the left one.
-   */
-  auto
-  SiblingScan(  //
-      const PageID pid,
-      const Key& key)  //
-      -> const DeltaRec*
-  {
-    std::vector<PageID> stack{pid};
-    SiblingMoves moves{};
-    return GetHeadForRead(key, kClosed, stack, moves);
-  }
-
-  /**
-   * @brief Get the head of the previous leaf node for continuing a backward
-   * scan.
-   *
-   * @param[in] key An end key (i.e., the lowest key of the current node).
-   * @param[in,out] stack A stack of traversed nodes.
-   * @return The head of a logical node that includes keys just less than the
-   * end key.
-   * @note This function resumes searching from the lowest ancestor whose key
-   * range includes keys less than the end key.
-   */
-  auto
-  SiblingScanReverse(  //
-      const Key& key,
-      std::vector<PageID>& stack)  //
-      -> const DeltaRec*
-  {
-    stack.pop_back();  // the current leaf node
-    while (!stack.empty()) {
-      const auto* head = mapping_table_->template Load<DeltaRec>(stack.back());
-      if (head->GetDeltaType() == DeltaType::kRemoveNode) {
-        // the node has been merged, so check its left sibling
-        stack.back() = head->template GetPayload<PageID>();
-        continue;
-      }
-
-      // the lowest key of a logical node is in its bottom base node
-      const auto* node = static_cast<const InnerNode*>(DeltaChain::GetBaseNode(head));
-      if (node->IsLeftmost() || kLess(node->GetLowKey(), key)) break;
-      stack.pop_back();
-    }
-
-    SiblingMoves moves{};
-    SearchNode<kForRead>(stack, key, kOpen, moves);
-    return GetHeadForRead(key, kOpen, stack, moves);
   }
 
   /*##########################################################################*
@@ -3713,45 +2850,6 @@ class BwTree
      *
      */
     ~DeltaPageCleaner() { ::dbgroup::memory::Release<DeltaPage>(tls_delta_page_); }
-  };
-
-  struct SiblingMoves {
-    /*########################################################################*
-     * Public APIs
-     *########################################################################*/
-
-    /**
-     * @brief Count a horizontal move.
-     *
-     */
-    constexpr void
-    AddMove() noexcept
-    {
-      ++count;
-    }
-
-    /**
-     * @retval true If the search should traverse the tree from the root again.
-     * @retval false Otherwise.
-     */
-    [[nodiscard]]
-    constexpr auto
-    NeedTraverseFromRoot() const noexcept  //
-        -> bool
-    {
-      return !traversed_from_root && count > kMaxSiblingMoves;
-    }
-
-    /*########################################################################*
-     * Public member variables
-     *########################################################################*/
-
-    /// @brief The number of horizontal moves.
-    size_t count{};
-
-    /// @brief A flag for indicating that the search has traversed the tree from
-    /// the root again.
-    bool traversed_from_root{};
   };
 
   /*##########################################################################*

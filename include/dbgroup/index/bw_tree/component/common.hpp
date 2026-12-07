@@ -129,6 +129,13 @@ constexpr size_t kCacheAlign = kCacheLineSize - 1;
 /// @brief The null value of `uintptr_t`.
 constexpr uintptr_t kNullPtr = 0;
 
+/// @brief An expected maximum height of a tree.
+constexpr size_t kExpectedTreeHeight = 8;
+
+/// @brief The maximum number of horizontal moves before traversing the tree
+/// from the root again.
+constexpr size_t kMaxSiblingMoves = 4;
+
 /*############################################################################*
  * Internal utility classes
  *############################################################################*/
