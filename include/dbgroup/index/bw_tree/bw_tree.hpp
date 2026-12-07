@@ -2389,7 +2389,8 @@ class BwTree
         iter, n, level++, leaf_fill, owner, has_prev);
     while (true) {
       n = nodes.size();
-      if (n < 2 * (page_size_ / kExpLeafRecLen)) break;
+      // the upper levels are constructed with the other partial trees
+      if (EstimateNodeNum<InnerNode>(n, inner_fill) <= 2) break;
       nodes = ConstructSingleLevel<InnerNode, NodeEntry>(  //
           nodes.cbegin(), n, level++, inner_fill, owner);
     }
@@ -2515,7 +2516,8 @@ class BwTree
       -> size_t
   {
     constexpr auto kRecLen = std::is_same_v<NodeT, LeafNode> ? kExpLeafRecLen : kExpInnerRecLen;
-    const auto capacity = static_cast<double>(page_size_ - kHeaderSize - kMaxKeyLen) * fill_factor;
+    const auto capacity =
+        static_cast<double>(NodeHeader::GetBulkCapacity(page_size_)) * fill_factor;
     const auto rec_num =
         std::max(static_cast<size_t>(capacity) / kRecLen, NodeHeader::kMinBulkRecNum);
     return (n + rec_num - 1) / rec_num;
@@ -2748,7 +2750,7 @@ class BwTree
       const double fill_factor) const
   {
     bulkload::VerifyFillFactor(fill_factor);
-    const auto capacity = static_cast<double>(page_size_ - kHeaderSize - kMaxKeyLen);
+    const auto capacity = static_cast<double>(NodeHeader::GetBulkCapacity(page_size_));
     const auto filled_usage = static_cast<double>(kHeaderSize) + (capacity * fill_factor);
     if (filled_usage < static_cast<double>(min_node_size_)) [[unlikely]] {
       throw std::invalid_argument{"The fill factor is too small to avoid merging."};

@@ -459,6 +459,20 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
+   * @param page_size The page size for each node.
+   * @return The capacity of a node for bulkloading records.
+   * @note The capacity excludes the space for a header and a highest key.
+   */
+  [[nodiscard]]
+  static constexpr auto
+  GetBulkCapacity(                      //
+      const size_t page_size) noexcept  //
+      -> size_t
+  {
+    return page_size - kHeaderSize - kMaxKeyLen;
+  }
+
+  /**
    * @brief Create a node filled with records up to a given fill factor for
    * bulkloading.
    *
@@ -482,7 +496,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       const Verifier& verify = nullptr)
   {
     ReserveHighKey();
-    const auto max_usage = static_cast<size_t>((offset_ - kHeaderSize) * fill_factor);
+    const auto max_usage = static_cast<size_t>(GetBulkCapacity(page_size_) * fill_factor);
     for (; iter < iter_end; ++iter) {
       if constexpr (!std::is_null_pointer_v<Verifier>) {
         verify(iter);
