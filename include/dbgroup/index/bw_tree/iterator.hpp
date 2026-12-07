@@ -361,10 +361,10 @@ class Iterator
    *##########################################################################*/
 
   /// @brief The maximum length of keys.
-  static constexpr size_t kMaxKeySize = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
+  static constexpr size_t kMaxKeySize = MaxSize<Key, kMaxVarKeySize>();
 
   /// @brief The maximum length of payloads.
-  static constexpr size_t kMaxPaySize = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
+  static constexpr size_t kMaxPaySize = MaxSize<Payload, kMaxVarPaySize>();
 
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};

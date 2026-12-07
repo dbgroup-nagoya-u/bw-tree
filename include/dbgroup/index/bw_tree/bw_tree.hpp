@@ -342,7 +342,7 @@ class BwTree
       PayloadBuf* const out)  //
       -> bool
   {
-    component::VerifyKeyLength<Key>(key_len);
+    VerifyKeyLength<Key, kMaxVarKeySize>(key_len);
     const auto guard = gc_->CreateEpochGuard();
 
     std::vector<PageID> stack{};
@@ -371,7 +371,7 @@ class BwTree
       const ScanKey& end_key = std::nullopt)  //
       -> Iterator<true>
   {
-    VerifyScanKeys(begin_key, end_key);
+    VerifyScanKeys<Key, kMaxVarKeySize>(begin_key, end_key);
     auto guard = gc_->CreateEpochGuard();
     return Iterator<true>{begin_key, end_key, mapping_table_.get(), &root_, std::move(guard)};
   }
@@ -395,7 +395,7 @@ class BwTree
       const ScanKey& end_key = std::nullopt)  //
       -> Iterator<false>
   {
-    VerifyScanKeys(begin_key, end_key);
+    VerifyScanKeys<Key, kMaxVarKeySize>(begin_key, end_key);
     auto guard = gc_->CreateEpochGuard();
     return Iterator<false>{begin_key, end_key, mapping_table_.get(), &root_, std::move(guard)};
   }
@@ -455,8 +455,8 @@ class BwTree
       Merger<Payload, Payload> merger = nullptr)  //
       -> bool
   {
-    component::VerifyKeyLength<Key>(key_len);
-    component::VerifyPayloadLength<Payload>(pay_len);
+    VerifyKeyLength<Key, kMaxVarKeySize>(key_len);
+    VerifyPayloadLength<Payload, kMaxVarPaySize>(pay_len);
     const auto guard = gc_->CreateEpochGuard();
 
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
@@ -539,8 +539,8 @@ class BwTree
       PayloadBuf* const old = nullptr)  //
       -> bool
   {
-    component::VerifyKeyLength<Key>(key_len);
-    component::VerifyPayloadLength<Payload>(pay_len);
+    VerifyKeyLength<Key, kMaxVarKeySize>(key_len);
+    VerifyPayloadLength<Payload, kMaxVarPaySize>(pay_len);
     const auto guard = gc_->CreateEpochGuard();
 
     const auto rec_len = key_len + pay_len + kMetaSize;
@@ -601,8 +601,8 @@ class BwTree
     static_assert(                                               //
         std::is_same_v<T, Payload> || std::is_same_v<T, Delta>,  //
         "The update API requires the pre-defined Payload or Delta types.");
-    component::VerifyKeyLength<Key>(key_len);
-    component::VerifyPayloadLength<T>(pay_len);
+    VerifyKeyLength<Key, kMaxVarKeySize>(key_len);
+    VerifyPayloadLength<T, kMaxVarPaySize>(pay_len);
     const auto guard = gc_->CreateEpochGuard();
 
     PayloadBuf buf;  // a payload is needed to compute the difference in usage
@@ -676,7 +676,7 @@ class BwTree
       PayloadBuf* const old = nullptr)  //
       -> bool
   {
-    component::VerifyKeyLength<Key>(key_len);
+    VerifyKeyLength<Key, kMaxVarKeySize>(key_len);
     const auto guard = gc_->CreateEpochGuard();
 
     auto* delete_d = new (AllocDelta(DeltaRec::GetDeltaSize(key_len, 0))) DeltaRec{key, key_len};
@@ -1099,13 +1099,10 @@ class BwTree
   static constexpr bool kAllowMerge = true;
 
   /// @brief The maximum length of keys.
-  static constexpr size_t kMaxKeyLen = (IsVarLenData<Key>()) ? kMaxVarKeySize : sizeof(Key);
-
-  /// @brief The length of payloads.
-  static constexpr size_t kPayLen = sizeof(Payload);
+  static constexpr size_t kMaxKeyLen = MaxSize<Key, kMaxVarKeySize>();
 
   /// @brief The maximum length of payloads.
-  static constexpr size_t kMaxPayLen = (IsVarLenData<Payload>()) ? kMaxVarPaySize : kPayLen;
+  static constexpr size_t kMaxPayLen = MaxSize<Payload, kMaxVarPaySize>();
 
   /// @brief The length of child pointers.
   static constexpr size_t kPtrLen = sizeof(PageID);
@@ -2715,26 +2712,6 @@ class BwTree
       throw std::invalid_argument{"The mapping table must not be nullptr."};
     }
     return mapping_table->GetPageSize();
-  }
-
-  /**
-   * @brief Check whether given scan keys have valid lengths.
-   *
-   * @param begin_key A tuple of a begin key, its length, and its openness.
-   * @param end_key A tuple of an end key, its length, and its openness.
-   * @throws std::invalid_argument If the length of a given key is invalid.
-   */
-  static void
-  VerifyScanKeys(  //
-      const ScanKey& begin_key,
-      const ScanKey& end_key)
-  {
-    if (begin_key) {
-      component::VerifyKeyLength<Key>(std::get<1>(*begin_key));
-    }
-    if (end_key) {
-      component::VerifyKeyLength<Key>(std::get<1>(*end_key));
-    }
   }
 
   /**
