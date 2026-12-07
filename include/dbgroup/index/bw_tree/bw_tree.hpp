@@ -1158,6 +1158,31 @@ class BwTree
   }
 
   /**
+   * @brief Copy the lowest key of a given node into a given buffer.
+   *
+   * @param node A non-leftmost node that has a lowest key.
+   * @param buf A buffer that has `kMaxKeyLen` bytes (only used for
+   * variable-length keys).
+   * @return The copied lowest key.
+   * @note For variable-length keys, the returned key refers to the given
+   * buffer, and so it is not overwritten by loading other keys.
+   */
+  [[nodiscard]]
+  static auto
+  CopyLowKey(  //
+      const NodeHeader* node,
+      [[maybe_unused]] std::byte* buf) noexcept  //
+      -> Key
+  {
+    if constexpr (IsVarLenData<Key>()) {
+      node->CopyLowKeyTo(buf);
+      return reinterpret_cast<Key>(buf);
+    } else {
+      return node->GetLowKey();
+    }
+  }
+
+  /**
    * @brief Create an empty root node and register it as the root.
    *
    */
@@ -1277,7 +1302,6 @@ class BwTree
       }
 
       garbage = rec->GetNext();
-      if (!garbage) return;
     }
 
     gc_->AddGarbage(garbage, page_size_);
@@ -2005,7 +2029,8 @@ class BwTree
 
     // copy the separator key because helping other threads while searching the
     // parent may overwrite thread-local buffers for variable-length keys
-    const auto key = component::DeepCopy<Key>(node->GetLowKey(), key_len);
+    alignas(alignof(KeyWOPtr)) std::byte key_buf[kMaxKeyLen];
+    const auto key = CopyLowKey(node, key_buf);
     SiblingMoves moves{};
     while (true) {
       if (!SearchNode(stack, key, kClosed, moves, level)) [[unlikely]] {  // split the root
@@ -2024,10 +2049,6 @@ class BwTree
         TrySMOs<InnerNode>(entry_d, stack);
       }
       break;
-    }
-
-    if constexpr (IsVarLenData<Key>()) {
-      ::dbgroup::memory::Release<KeyWOPtr>(key);
     }
   }
 
@@ -2318,7 +2339,8 @@ class BwTree
 
     // copy the deleted key because helping other threads while searching the
     // parent may overwrite thread-local buffers for variable-length keys
-    const auto del_key = component::DeepCopy<Key>(removed_node->GetLowKey(), key_len);
+    alignas(alignof(KeyWOPtr)) std::byte key_buf[kMaxKeyLen];
+    const auto del_key = CopyLowKey(removed_node, key_buf);
     auto deleted = false;
     SiblingMoves moves{};
     while (SearchNode(stack, del_key, kClosed, moves, level)) {
@@ -2342,9 +2364,6 @@ class BwTree
 
     if (!deleted) {
       FreeDelta(delete_d);
-    }
-    if constexpr (IsVarLenData<Key>()) {
-      ::dbgroup::memory::Release<KeyWOPtr>(del_key);
     }
     return deleted;
   }

@@ -134,7 +134,7 @@ class Iterator
       , has_record_{true}
   {
     if constexpr (!kForward) {
-      stack_.reserve(component::kExpectedTreeHeight);
+      stack_.reserve(kExpectedTreeHeight);
     }
     const auto& start_key = kForward ? begin_key : end_key;
     Initialize(SearchStartNode(start_key), start_key);
@@ -360,6 +360,9 @@ class Iterator
    * Internal constants
    *##########################################################################*/
 
+  /// @brief An expected maximum height of a tree.
+  static constexpr size_t kExpectedTreeHeight = component::kExpectedTreeHeight;
+
   /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeySize = MaxSize<Key, kMaxVarKeySize>();
 
@@ -393,7 +396,7 @@ class Iterator
 
       const auto& key = std::get<0>(*start_key);
       std::vector<PageID> stack{};
-      stack.reserve(component::kExpectedTreeHeight);
+      stack.reserve(kExpectedTreeHeight);
       SiblingMoves moves{};
       ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack, key, kClosed, moves);
       return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, kClosed, stack, moves);
@@ -485,7 +488,7 @@ class Iterator
       -> const DeltaRec*
   {
     std::vector<PageID> stack{};
-    stack.reserve(component::kExpectedTreeHeight);
+    stack.reserve(kExpectedTreeHeight);
     stack.emplace_back(pid);
     SiblingMoves moves{};
     return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, kClosed, stack, moves);

@@ -235,24 +235,6 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
-   * @param key A target key to be compared.
-   * @retval true If the lowest key is the same as a given one.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  HasSameKey(                //
-      const Key& key) const  //
-      -> bool
-  {
-    if (leftmost_) return false;
-
-    const auto meta = meta_arr_[0];
-    const auto low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
-    return !kLess(key, low_key) && !kLess(low_key, key);
-  }
-
-  /**
    * @brief Check whether a given key is beyond the key range of this node.
    *
    * @param key A target key to be compared.
@@ -592,9 +574,6 @@ class NodeHeader : public PageHeader<Key, Comp>
   /// @brief The maximum length of keys.
   static constexpr size_t kMaxKeyLen = MaxSize<Key, kMaxVarKeySize>();
 
-  /// @brief The length of child pointers.
-  static constexpr size_t kPtrLen = sizeof(PageID);
-
   /// @brief The length of record metadata.
   static constexpr size_t kMetaSize = sizeof(Metadata);
 
@@ -756,6 +735,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
  private:
+  /*##########################################################################*
+   * Internal utilities
+   *##########################################################################*/
+
   /**
    * @brief Copy a record into an empty node as its lowest key.
    *

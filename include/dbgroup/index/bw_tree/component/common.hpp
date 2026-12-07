@@ -245,32 +245,6 @@ StoreKey(  //
   }
 }
 
-/**
- * @brief Create a copy of a given object.
- *
- * @tparam T A class of a target object.
- * @param obj A target object.
- * @param len The length of a target object (only for variable-length data).
- * @return A copied object.
- * @note For variable-length data, the returned copy is allocated in the heap,
- * so it must be released by callers.
- */
-template <class T>
-inline auto
-DeepCopy(  //
-    const T& obj,
-    [[maybe_unused]] const size_t len)  //
-    -> T
-{
-  if constexpr (IsVarLenData<T>()) {
-    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(len);
-    std::memcpy(ptr, obj, len);
-    return ptr;
-  } else {
-    return T{obj};
-  }
-}
-
 }  // namespace dbgroup::index::bw_tree::component
 
 #endif  // BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_COMMON_HPP_
