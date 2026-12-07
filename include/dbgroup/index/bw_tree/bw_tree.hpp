@@ -24,6 +24,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -50,6 +51,7 @@
 #include "dbgroup/index/bw_tree/component/delta_record.hpp"
 #include "dbgroup/index/bw_tree/component/inner_node.hpp"
 #include "dbgroup/index/bw_tree/component/leaf_node.hpp"
+#include "dbgroup/index/bw_tree/component/metadata.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 #include "dbgroup/index/bw_tree/component/page_header.hpp"
 #include "dbgroup/index/bw_tree/component/read_only.hpp"

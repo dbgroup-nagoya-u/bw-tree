@@ -20,9 +20,6 @@
 // C++ standard libraries
 #include <cstddef>
 
-// our libraries
-#include <dbgroup/index/utility.hpp>
-
 namespace dbgroup::index::bw_tree
 {
 /*############################################################################*

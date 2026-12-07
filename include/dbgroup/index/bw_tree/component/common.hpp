@@ -24,7 +24,8 @@
 #include <type_traits>
 
 // our libraries
-#include <dbgroup/lock/utility.hpp>
+#include <dbgroup/constants.hpp>
+#include <dbgroup/index/utility.hpp>
 #include <dbgroup/memory/utility.hpp>
 
 // local sources

@@ -25,7 +25,6 @@
 
 // our libraries
 #include <dbgroup/constants.hpp>
-#include <dbgroup/index/utility.hpp>
 #include <dbgroup/memory/mapping_table.hpp>
 
 // local sources
