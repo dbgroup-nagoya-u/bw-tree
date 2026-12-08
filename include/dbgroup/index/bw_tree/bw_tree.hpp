@@ -465,9 +465,8 @@ class BwTree
     auto* cur = old ? old : &buf;
     const void* src = GetSrcAddr(payload);
     const auto rec_len = key_len + pay_len + kMetaSize;
-    auto* write_d = new (AllocDelta(DeltaRec::GetDeltaSize(key_len, pay_len)))
-        DeltaRec{DeltaType::kInsert, key, key_len, src, pay_len};
-    DeltaRec* merged_d = nullptr;
+    DeltaRec* write_d = nullptr;   // allocated only if a given payload is written as is
+    DeltaRec* merged_d = nullptr;  // allocated only if payloads are merged
 
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
@@ -476,14 +475,17 @@ class BwTree
     while (true) {
       auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, moves, cur);
       const auto found = rc == ReturnCode::kRecordFound;
-      auto* delta = write_d;
+      DeltaRec* delta{};
       int64_t diff{};
-      if (!found) {
-        write_d->SetDeltaType(DeltaType::kInsert);
-        diff = static_cast<int64_t>(is_lowest ? pay_len : rec_len);
-      } else if (!merger) {
-        write_d->SetDeltaType(DeltaType::kModify);
-        diff = static_cast<int64_t>(pay_len) - cur->len;
+      if (!found || !merger) {
+        if (!write_d) {
+          write_d = new (AllocDelta(DeltaRec::GetDeltaSize(key_len, pay_len)))
+              DeltaRec{DeltaType::kInsert, key, key_len, src, pay_len};
+        }
+        write_d->SetDeltaType(found ? DeltaType::kModify : DeltaType::kInsert);
+        diff = found ? static_cast<int64_t>(pay_len) - cur->len
+                     : static_cast<int64_t>(is_lowest ? pay_len : rec_len);
+        delta = write_d;
       } else {
         PayloadBuf merged;
         const auto len = merger(AsPayload(*cur), cur->len,                         //
@@ -502,7 +504,7 @@ class BwTree
       delta->SetLowKey(is_lowest);
       delta->SetNext(head, diff, found ? 0 : 1);
       if (mapping_table_->CAS(stack.back(), head, delta)) [[likely]] {
-        auto* unused = (delta == write_d) ? merged_d : write_d;
+        auto* unused = (delta == write_d) ? merged_d : write_d;  // may be nullptr
         if (unused) {
           FreeDelta(unused);
         }
@@ -1869,7 +1871,6 @@ class BwTree
       -> SMOsRC
   {
     thread_local std::vector<const Header*> nodes{};
-    nodes.reserve(delta_threshold_);
     nodes.clear();
     std::array<Record, kMaxDeltaRecordNum> records;
 
