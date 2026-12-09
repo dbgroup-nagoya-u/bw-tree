@@ -370,7 +370,10 @@ class BwTree
    * @return An iterator for accessing scanned records in forward order.
    * @throws std::invalid_argument If the length of a given key is invalid.
    * @note The iterator reads each logical node as a snapshot when it reaches
-   * the node, and it prevents GC from releasing nodes until it is destroyed.
+   * the node. It holds a guard for GC, so it must be destroyed before this
+   * index (long-lived iterators delay the release of garbage). Since GC guards
+   * cannot be nested, a thread holding the iterator must not call the other
+   * APIs of this index or the indexes sharing its mapping table.
    */
   [[nodiscard]]
   auto
@@ -394,7 +397,10 @@ class BwTree
    * @return An iterator for accessing scanned records in backward order.
    * @throws std::invalid_argument If the length of a given key is invalid.
    * @note The iterator reads each logical node as a snapshot when it reaches
-   * the node, and it prevents GC from releasing nodes until it is destroyed.
+   * the node. It holds a guard for GC, so it must be destroyed before this
+   * index (long-lived iterators delay the release of garbage). Since GC guards
+   * cannot be nested, a thread holding the iterator must not call the other
+   * APIs of this index or the indexes sharing its mapping table.
    */
   [[nodiscard]]
   auto
