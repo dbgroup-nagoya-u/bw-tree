@@ -139,7 +139,6 @@ class BwTree
   using MappingTable = ::dbgroup::memory::MappingTable<NodeGC>;
   using ReadOnlyOps = component::ReadOnly<Key, Comp, GC>;
   using SiblingMoves = component::SiblingMoves;
-  using ScanKey = std::optional<std::tuple<Key, size_t, bool>>;
   template <class Entry>
   using BulkIter = typename std::vector<Entry>::const_iterator;
   using NodeEntry = std::tuple<Key, PageID, size_t>;
@@ -369,8 +368,8 @@ class BwTree
   [[nodiscard]]
   auto
   Scan(  //
-      const ScanKey& begin_key = std::nullopt,
-      const ScanKey& end_key = std::nullopt)  //
+      const ScanKey<Key>& begin_key = std::nullopt,
+      const ScanKey<Key>& end_key = std::nullopt)  //
       -> Iterator<true>
   {
     VerifyScanKeys<Key, kMaxVarKeySize>(begin_key, end_key);
@@ -393,8 +392,8 @@ class BwTree
   [[nodiscard]]
   auto
   ScanBackward(  //
-      const ScanKey& begin_key = std::nullopt,
-      const ScanKey& end_key = std::nullopt)  //
+      const ScanKey<Key>& begin_key = std::nullopt,
+      const ScanKey<Key>& end_key = std::nullopt)  //
       -> Iterator<false>
   {
     VerifyScanKeys<Key, kMaxVarKeySize>(begin_key, end_key);

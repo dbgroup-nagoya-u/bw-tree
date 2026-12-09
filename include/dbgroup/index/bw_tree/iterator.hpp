@@ -90,7 +90,6 @@ class Iterator
   using SiblingMoves = component::SiblingMoves;
   using MappingTable = ::dbgroup::memory::MappingTable<GC>;
   using EpochGuard = ::dbgroup::thread::EpochGuard;
-  using ScanKey = std::optional<std::tuple<Key, size_t, bool>>;
 
   /*##########################################################################*
    * Internal types
@@ -122,8 +121,8 @@ class Iterator
    * @param guard A guard instance to prevent nodes from being released.
    */
   Iterator(  //
-      const ScanKey& begin_key,
-      const ScanKey& end_key,
+      const ScanKey<Key>& begin_key,
+      const ScanKey<Key>& end_key,
       const MappingTable* mapping_table,
       const std::atomic_uint64_t* root,
       EpochGuard guard)
@@ -387,8 +386,8 @@ class Iterator
    */
   [[nodiscard]]
   auto
-  SearchStartNode(               //
-      const ScanKey& start_key)  //
+  SearchStartNode(                    //
+      const ScanKey<Key>& start_key)  //
       -> const DeltaRec*
   {
     if constexpr (kForward) {
@@ -583,7 +582,7 @@ class Iterator
   void
   Initialize(  //
       const DeltaRec* head,
-      const ScanKey& start_key)
+      const ScanKey<Key>& start_key)
   {
     nodes_.clear();
     delta_begin_ = 0;
@@ -612,8 +611,8 @@ class Iterator
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
-    ScanKey low_key = start_key;
-    ScanKey high_key = is_end_ ? end_key_ : std::nullopt;
+    ScanKey<Key> low_key = start_key;
+    ScanKey<Key> high_key = is_end_ ? end_key_ : std::nullopt;
     if constexpr (!kForward) {
       std::swap(low_key, high_key);
     }
@@ -753,7 +752,7 @@ class Iterator
 
   /// @brief The key to finish scanning (i.e., the begin key for backward
   /// scans).
-  ScanKey end_key_{};
+  ScanKey<Key> end_key_{};
 
   /// @brief A guard instance to prevent nodes from being released.
   EpochGuard guard_{};
