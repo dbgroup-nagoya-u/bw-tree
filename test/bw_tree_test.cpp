@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -493,6 +494,26 @@ TEST(BwTreeBuilderTest, BuiltIndexesWithAllParametersStoreRecords)
   for (uint64_t key = 0; key < kRecNum; ++key) {
     EXPECT_EQ(ReadFix(*index, key).has_value(), key % 2 == 1);
   }
+}
+
+TEST(BwTreeBuilderTest, BuiltFixLenIndexesStoreRecords)
+{
+  auto index = FixLenIndex::Builder{}.SetPageSize(kPageSize).SetGCInterval(1).Build();
+  static_assert(std::is_same_v<decltype(index), std::unique_ptr<FixLenIndex>>);
+  ASSERT_TRUE(index);
+  for (uint64_t key = 0; key < kRecNum; ++key) {
+    EXPECT_FALSE(index->Insert(key, key));
+  }
+  for (uint64_t key = 0; key < kRecNum; ++key) {
+    EXPECT_EQ(index->Read(key), key);
+  }
+
+  // a built index can share a mapping table
+  auto table = MakeMappingTable();
+  auto shared = FixLenIndex::Builder{}.SetMappingTable(table).Build();
+  EXPECT_EQ(table.use_count(), 2);
+  EXPECT_FALSE(shared->Insert(0, 1));
+  EXPECT_EQ(shared->Read(0), 1UL);
 }
 
 TEST(BwTreeBuilderTest, BuiltIndexesShareGivenMappingTable)

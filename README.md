@@ -89,6 +89,8 @@ auto tree = BwTree_t::Builder{}
                 .Build();  // std::unique_ptr<BwTree_t>
 ```
 
+`BwTreeFixLen::Builder` provides the same setters, and its `Build` returns `std::unique_ptr<BwTreeFixLen>`.
+
 - `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store records of the maximum size.
 - `SetGCInterval`: The interval of garbage collection in milliseconds (default: `10`).
 - `SetGCThreadNum`: The number of worker threads for garbage collection (default: `1`).

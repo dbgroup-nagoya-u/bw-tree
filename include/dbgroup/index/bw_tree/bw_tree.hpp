@@ -172,8 +172,15 @@ class BwTree
    * If a mapping table is given, the built Bw-tree shares it (and its garbage
    * collector), and so the page size and the parameters of garbage collection
    * are ignored.
+   *
+   * @tparam T A class to be constructed (this class or a class whose
+   * constructors receive the same arguments, such as `BwTreeFixLen`).
    */
-  class Builder;
+  template <class T>
+  class BuilderFor;
+
+  /// @brief A class for constructing Bw-trees with given parameters.
+  using Builder = BuilderFor<BwTree>;
 
   /*##########################################################################*
    * Public constructors and assignment operators
@@ -857,26 +864,27 @@ class BwTree
    * Public type definitions
    *##########################################################################*/
 
-  class Builder
+  template <class T>
+  class BuilderFor
   {
    public:
     /*########################################################################*
      * Public constructors and assignment operators
      *########################################################################*/
 
-    Builder() = default;
+    BuilderFor() = default;
 
-    Builder(const Builder&) = default;
-    Builder(Builder&&) noexcept = default;
+    BuilderFor(const BuilderFor&) = default;
+    BuilderFor(BuilderFor&&) noexcept = default;
 
-    auto operator=(const Builder&) -> Builder& = default;
-    auto operator=(Builder&&) noexcept -> Builder& = default;
+    auto operator=(const BuilderFor&) -> BuilderFor& = default;
+    auto operator=(BuilderFor&&) noexcept -> BuilderFor& = default;
 
     /*########################################################################*
      * Public destructors
      *########################################################################*/
 
-    ~Builder() = default;
+    ~BuilderFor() = default;
 
     /*########################################################################*
      * Public utilities
@@ -893,13 +901,13 @@ class BwTree
     [[nodiscard]]
     auto
     Build() const  //
-        -> std::unique_ptr<BwTree>
+        -> std::unique_ptr<T>
     {
       if (mapping_table_) {
-        return std::make_unique<BwTree>(  //
+        return std::make_unique<T>(  //
             mapping_table_, delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_);
       }
-      return std::make_unique<BwTree>(               //
+      return std::make_unique<T>(                    //
           page_size_, gc_interval_, gc_thread_num_,  //
           delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_);
     }
@@ -916,7 +924,7 @@ class BwTree
     auto
     SetPageSize(                          //
         const size_t page_size) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       page_size_ = page_size;
       return *this;
@@ -930,7 +938,7 @@ class BwTree
     auto
     SetGCInterval(                             //
         const size_t gc_interval_ms) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       gc_interval_ = gc_interval_ms;
       return *this;
@@ -944,7 +952,7 @@ class BwTree
     auto
     SetGCThreadNum(                           //
         const size_t gc_thread_num) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       gc_thread_num_ = gc_thread_num;
       return *this;
@@ -958,7 +966,7 @@ class BwTree
     auto
     SetDeltaRecordThreshold(                    //
         const size_t delta_threshold) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       delta_threshold_ = delta_threshold;
       return *this;
@@ -971,7 +979,7 @@ class BwTree
     auto
     SetMinNodeSize(                           //
         const size_t min_node_size) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       min_node_size_ = min_node_size;
       return *this;
@@ -984,7 +992,7 @@ class BwTree
     auto
     SetMaxMergedSize(                           //
         const size_t max_merged_size) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       max_merged_size_ = max_merged_size;
       return *this;
@@ -998,7 +1006,7 @@ class BwTree
     auto
     SetHelpingWaitTime(                         //
         const size_t helping_wait_us) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       helping_wait_time_ = helping_wait_us;
       return *this;
@@ -1013,7 +1021,7 @@ class BwTree
     auto
     SetMappingTable(                                           //
         std::shared_ptr<MappingTable> mapping_table) noexcept  //
-        -> Builder&
+        -> BuilderFor&
     {
       mapping_table_ = std::move(mapping_table);
       return *this;
@@ -2947,9 +2955,17 @@ class BwTreeFixLen : public FixLenWrapper<BwTree<Key, Payload, Comp, GC, Delta>>
    * Type aliases
    *##########################################################################*/
 
-  using Wrapper = FixLenWrapper<BwTree<Key, Payload, Comp, GC, Delta>>;
+  using Index = BwTree<Key, Payload, Comp, GC, Delta>;
+  using Wrapper = FixLenWrapper<Index>;
 
  public:
+  /*##########################################################################*
+   * Public type declarations
+   *##########################################################################*/
+
+  /// @brief A class for constructing Bw-trees with given parameters.
+  using Builder = typename Index::template BuilderFor<BwTreeFixLen>;
+
   /*##########################################################################*
    * Public constructors and assignment operators
    *##########################################################################*/
