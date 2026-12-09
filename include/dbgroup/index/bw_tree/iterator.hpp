@@ -167,6 +167,8 @@ class Iterator
       Iterator&& rhs) noexcept  //
       -> Iterator&
   {
+    if (this == &rhs) return *this;
+
     mapping_table_ = rhs.mapping_table_;
     root_ = rhs.root_;
     end_key_ = std::move(rhs.end_key_);
