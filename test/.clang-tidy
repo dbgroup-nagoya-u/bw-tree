@@ -1,0 +1,10 @@
+---
+InheritParentConfig: true
+Checks: '
+-cppcoreguidelines-avoid-magic-numbers,
+-cppcoreguidelines-pro-bounds-pointer-arithmetic,
+-hicpp-invalid-access-moved,
+-readability-magic-numbers,
+-readability-suspicious-call-argument,
+'
+...
