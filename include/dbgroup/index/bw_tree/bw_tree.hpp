@@ -807,6 +807,8 @@ class BwTree
    * @retval 2nd: The allocated memory amount for this index.
    * @note A standalone Bw-tree includes the usage of its mapping table, whereas
    * a Bw-tree with a shared mapping table does not.
+   * @note This function can be called concurrently with the other APIs, but if
+   * other threads are performing SMOs, the memory usage may be inconsistent.
    */
   [[nodiscard]]
   auto
