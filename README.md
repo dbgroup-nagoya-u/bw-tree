@@ -19,7 +19,9 @@ This repository is an open source implementation of a Bw-tree[^1] for research u
 ### Prerequisites
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake
+sudo apt update && sudo apt install -y \
+  build-essential \
+  cmake
 ```
 
 ### Build Options
@@ -39,8 +41,10 @@ Please refer to [index-fixtures](https://github.com/dbgroup-nagoya-u/index-fixtu
 
 ```bash
 mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release -DBW_TREE_BUILD_TESTS=ON ..
-make -j
+cmake .. \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DBW_TREE_BUILD_TESTS=ON
+cmake --build . --parallel --config Release
 ctest -C Release
 ```
 
@@ -48,28 +52,25 @@ ctest -C Release
 
 ### Linking by CMake
 
-1. Download the files in any way you prefer (e.g., `git submodule`).
+Add this library to your build in `CMakeLists.txt`.
 
-    ```bash
-    cd <your_project_workspace>
-    mkdir external
-    git submodule add https://github.com/dbgroup-nagoya-u/bw-tree.git external/bw-tree
-    ```
+```bash
+FetchContent_Declare(
+    bw-tree
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/bw-tree.git"
+    GIT_TAG "<commit_tag_you_want_to_use>"
+)
+FetchContent_MakeAvailable(bw-tree)
 
-1. Add this library to your build in `CMakeLists.txt`.
-
-    ```cmake
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/bw-tree")
-
-    add_executable(
-      <target_bin_name>
-      [<source> ...]
-    )
-    target_link_libraries(
-      <target_bin_name> PRIVATE
-      dbgroup::bw_tree
-    )
-    ```
+add_executable(
+    <target_bin_name>
+    [<source> ...]
+)
+target_link_libraries(
+    <target_bin_name> PRIVATE
+    dbgroup::bw_tree
+)
+```
 
 ### Construction
 
