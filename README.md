@@ -19,7 +19,9 @@ This repository is an open source implementation of a Bw-tree[^1] for research u
 ### Prerequisites
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake
+sudo apt update && sudo apt install -y \
+  build-essential \
+  cmake
 ```
 
 ### Build Options
@@ -39,8 +41,10 @@ Please refer to [index-fixtures](https://github.com/dbgroup-nagoya-u/index-fixtu
 
 ```bash
 mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release -DBW_TREE_BUILD_TESTS=ON ..
-make -j
+cmake .. \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DBW_TREE_BUILD_TESTS=ON
+cmake --build . --parallel --config Release
 ctest -C Release
 ```
 
@@ -48,28 +52,25 @@ ctest -C Release
 
 ### Linking by CMake
 
-1. Download the files in any way you prefer (e.g., `git submodule`).
+Add this library to your build in `CMakeLists.txt`.
 
-    ```bash
-    cd <your_project_workspace>
-    mkdir external
-    git submodule add https://github.com/dbgroup-nagoya-u/bw-tree.git external/bw-tree
-    ```
+```bash
+FetchContent_Declare(
+    bw-tree
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/bw-tree.git"
+    GIT_TAG "<commit_tag_you_want_to_use>"
+)
+FetchContent_MakeAvailable(bw-tree)
 
-1. Add this library to your build in `CMakeLists.txt`.
-
-    ```cmake
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/bw-tree")
-
-    add_executable(
-      <target_bin_name>
-      [<source> ...]
-    )
-    target_link_libraries(
-      <target_bin_name> PRIVATE
-      dbgroup::bw_tree
-    )
-    ```
+add_executable(
+    <target_bin_name>
+    [<source> ...]
+)
+target_link_libraries(
+    <target_bin_name> PRIVATE
+    dbgroup::bw_tree
+)
+```
 
 ### Construction
 
@@ -89,10 +90,12 @@ auto tree = BwTree_t::Builder{}
                 .Build();  // std::unique_ptr<BwTree_t>
 ```
 
+`BwTreeFixLen::Builder` provides the same setters, and its `Build` returns `std::unique_ptr<BwTreeFixLen>`.
+
 - `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store records of the maximum size.
-- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `10`).
-- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `1`).
-- `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 128)`, e.g., `4` for 512-byte pages and `10` for 4096-byte pages). This threshold must be in [1, 32].
+- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `100`).
+- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `2`).
+- `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 128)`, e.g., `4` for 512-byte pages and `10` for 4096-byte pages). This threshold must be in [1, 64].
 - `SetMinNodeSize`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or the maximum size of merged nodes if smaller). This threshold must not exceed the maximum size of merged nodes.
 - `SetMaxMergedSize`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`). This threshold must not exceed the page size.
 - `SetHelpingWaitTime`: Waiting for other threads for this time in microseconds before helping their consolidation or splitting, or aborting their merging (default: `500`).
@@ -106,7 +109,7 @@ We provide the same read/write APIs for the implemented indexes. See [here](http
 
 ## Acknowledgments
 
-This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP20K19804, JP21H03555, and JP22H03594).
+This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP20K19804, JP21H03555, JP22H03594, and JP25K21206).
 
 We used Claude, a generative AI model developed by Anthropic, to assist with development tasks such as debugging.
 

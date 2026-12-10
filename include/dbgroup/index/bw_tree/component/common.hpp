@@ -21,11 +21,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <stdexcept>
 #include <type_traits>
 
 // our libraries
-#include <dbgroup/lock/utility.hpp>
+#include <dbgroup/constants.hpp>
+#include <dbgroup/index/utility.hpp>
 #include <dbgroup/memory/utility.hpp>
 
 // local sources
@@ -98,6 +98,8 @@ enum DeltaType : uint16_t {
  *
  * Each ID has its own buffer, and so keys loaded with different IDs do not
  * overwrite each other.
+ * @note These buffers are only used for keys whose alignments are greater
+ * than one (see `LoadKey`).
  */
 enum KeyBufID : size_t {
   /// @brief A buffer for the lowest keys of base nodes.
@@ -128,6 +130,13 @@ constexpr size_t kCacheAlign = kCacheLineSize - 1;
 
 /// @brief The null value of `uintptr_t`.
 constexpr uintptr_t kNullPtr = 0;
+
+/// @brief An expected maximum height of a tree.
+constexpr size_t kExpectedTreeHeight = 8;
+
+/// @brief The maximum number of horizontal moves before traversing the tree
+/// from the root again.
+constexpr size_t kMaxSiblingMoves = 4;
 
 /*############################################################################*
  * Internal utility classes
@@ -193,8 +202,11 @@ using AddGCTarget_t = typename AddGCTarget<GC, Target>::type;
  * @param addr The address of a target key.
  * @param key_len The length of a target key.
  * @return A loaded key.
- * @note For variable-length keys, the returned key refers to a thread-local
- * buffer, so it is valid until this function is called with the same buffer ID.
+ * @note For variable-length keys whose alignments are one, the returned key
+ * refers to the given address in place, so it is valid while the page is
+ * protected by GC. For the other variable-length keys, the returned key refers
+ * to a thread-local buffer (keys in pages may be misaligned), so it is valid
+ * until this function is called with the same buffer ID.
  */
 template <class Key, KeyBufID kBufID>
 auto
@@ -205,10 +217,17 @@ LoadKey(  //
 {
   if constexpr (IsVarLenData<Key>()) {
     using KeyWOPtr = std::remove_pointer_t<Key>;
-    alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
-    auto* buf = static_cast<void*>(&tls_key);
-    std::memcpy(buf, addr, key_len);
-    return static_cast<Key>(buf);
+    if constexpr (alignof(KeyWOPtr) == 1) {
+      // keys in pages are not modified after publication and are protected by
+      // GC, so refer to them in place (comparators only read keys)
+      return const_cast<Key>(static_cast<const KeyWOPtr*>(addr));
+    } else {
+      // keys in pages may be misaligned, so copy them into an aligned buffer
+      alignas(alignof(KeyWOPtr)) thread_local std::byte tls_key[kMaxVarKeySize];
+      auto* buf = static_cast<void*>(&tls_key);
+      std::memcpy(buf, addr, key_len);
+      return static_cast<Key>(buf);
+    }
   } else {
     Key key;
     std::memcpy(static_cast<void*>(&key), addr, sizeof(Key));
@@ -235,101 +254,6 @@ StoreKey(  //
     std::memcpy(addr, key, key_len);
   } else {
     std::memcpy(addr, static_cast<const void*>(&key), key_len);
-  }
-}
-
-/**
- * @brief Create a copy of a given object.
- *
- * @tparam T A class of a target object.
- * @param obj A target object.
- * @param len The length of a target object (only for variable-length data).
- * @return A copied object.
- * @note For variable-length data, the returned copy is allocated in the heap,
- * so it must be released by callers.
- */
-template <class T>
-inline auto
-DeepCopy(  //
-    const T& obj,
-    [[maybe_unused]] const size_t len)  //
-    -> T
-{
-  if constexpr (IsVarLenData<T>()) {
-    auto* ptr = ::dbgroup::memory::Allocate<std::remove_pointer_t<T>>(len);
-    std::memcpy(ptr, obj, len);
-    return ptr;
-  } else {
-    return T{obj};
-  }
-}
-
-/*############################################################################*
- * Internal verifiers
- *############################################################################*/
-
-/**
- * @brief Throw `std::invalid_argument` with a given message.
- *
- * @param msg An error message.
- * @throws std::invalid_argument Always.
- * @note This function is not inlined so that callers keep only comparisons
- * and branches in their hot paths, which promotes inlining verifiers.
- */
-[[noreturn]] [[gnu::cold]] [[gnu::noinline]] inline void
-ThrowInvalidArgument(  //
-    const char* msg)
-{
-  throw std::invalid_argument{msg};
-}
-
-/**
- * @brief Check whether a given key length is valid.
- *
- * @tparam Key A target key class.
- * @param key_len The length of a target key.
- * @throws std::invalid_argument If the key length is not in [1,
- * `kMaxVarKeySize`] for variable-length keys or is not `sizeof(Key)` for
- * fixed-length keys.
- */
-template <class Key>
-void
-VerifyKeyLength(  //
-    const size_t key_len)
-{
-  if constexpr (IsVarLenData<Key>()) {
-    if (key_len == 0 || key_len > kMaxVarKeySize) [[unlikely]] {
-      ThrowInvalidArgument("The key length must be in [1, kMaxVarKeySize].");
-    }
-  } else {
-    if (key_len != sizeof(Key)) [[unlikely]] {
-      ThrowInvalidArgument("The key length must be equal to sizeof(Key).");
-    }
-  }
-}
-
-/**
- * @brief Check whether a given payload length is valid.
- *
- * @tparam Payload A target payload class.
- * @param pay_len The length of a target payload.
- * @throws std::invalid_argument If the payload length is greater than
- * `kMaxVarPaySize` for variable-length payloads or is not `sizeof(Payload)`
- * for fixed-length payloads.
- */
-template <class Payload>
-void
-VerifyPayloadLength(  //
-    const size_t pay_len)
-{
-  if constexpr (IsVarLenData<Payload>()) {
-    if (pay_len > kMaxVarPaySize) [[unlikely]] {
-      ThrowInvalidArgument("The payload length must be in [0, kMaxVarPaySize].");
-    }
-  } else {
-    if (pay_len != sizeof(Payload)) [[unlikely]] {
-      ThrowInvalidArgument("The payload length must be equal to sizeof(Payload).");
-    }
   }
 }
 

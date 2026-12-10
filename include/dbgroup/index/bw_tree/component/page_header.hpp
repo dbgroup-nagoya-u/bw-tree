@@ -24,6 +24,7 @@
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {

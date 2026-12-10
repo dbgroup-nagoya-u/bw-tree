@@ -20,9 +20,6 @@
 // C++ standard libraries
 #include <cstddef>
 
-// our libraries
-#include <dbgroup/index/utility.hpp>
-
 namespace dbgroup::index::bw_tree
 {
 /*############################################################################*
@@ -60,7 +57,7 @@ constexpr double kDefaultInnerFillFactor = 0.9;
 constexpr size_t kDefaultGCTime = 100;
 
 /// @brief The default number of worker threads for garbage collection.
-constexpr size_t kDefaultGCThreadNum = 1;
+constexpr size_t kDefaultGCThreadNum = 2;
 
 /*############################################################################*
  * Tuning parameters for Bw-tree

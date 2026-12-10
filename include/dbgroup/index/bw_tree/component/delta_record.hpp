@@ -30,12 +30,14 @@
 
 // our libraries
 #include <dbgroup/constants.hpp>
+#include <dbgroup/index/utility.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
 #include "dbgroup/index/bw_tree/component/node_header.hpp"
 #include "dbgroup/index/bw_tree/component/page_header.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -328,8 +330,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetMaxDeltaSize() noexcept  //
       -> size_t
   {
-    constexpr auto kKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
-    constexpr auto kPayLen = IsVarLenData<Payload>() ? kMaxVarPaySize : sizeof(Payload);
+    constexpr auto kKeyLen = MaxSize<Key, kMaxVarKeySize>();
+    constexpr auto kPayLen = MaxSize<Payload, kMaxVarPaySize>();
     constexpr auto kLeafLen = kHeaderSize + kKeyLen + kPayLen;
     constexpr auto kIndexLen = kHeaderSize + 2 * kKeyLen + kPtrLen + kSMOInfoLen;
     return (std::max(kLeafLen, kIndexLen) + kCacheAlign) & ~kCacheAlign;
@@ -394,11 +396,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   GetNext() const noexcept  //
       -> T
   {
-    if constexpr (std::is_pointer_v<T>) {
-      return reinterpret_cast<T>(next_);
-    } else {
-      return static_cast<T>(next_);
-    }
+    return Header::template GetNext<T>();
   }
 
   /**
@@ -461,8 +459,8 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @return A key in this record.
-   * @note For variable-length keys, the returned key refers to a thread-local
-   * buffer.
+   * @note For variable-length keys, the returned key may refer to a
+   * thread-local buffer (see `LoadKey`).
    */
   [[nodiscard]]
   auto
@@ -693,7 +691,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     if (i >= count) {  // push back a new record
       ++count;
     } else if (kLess(cur.key, arr[i].key)) {  // insert a new record
-      memmove(&(arr[i + 1]), &(arr[i]), sizeof(Record) * (count - i));
+      std::memmove(&(arr[i + 1]), &(arr[i]), sizeof(Record) * (count - i));
       ++count;
     } else {  // there is the latest record
       return;
@@ -907,7 +905,7 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
     const auto low_len = r_node->GetLowKeyLen();
     meta_ = Metadata{offset, low_len, low_len + kPtrLen};
     if (low_len > 0) {
-      StoreKey(ShiftAddr(this, offset), r_node->GetLowKey(), low_len);
+      r_node->CopyLowKeyTo(ShiftAddr(this, offset));
     }
 
     // set a sibling node
@@ -929,12 +927,11 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
       const size_t offset,
       const Node* node) noexcept
   {
-    const auto high_key = node->GetHighKey();
-    if (!high_key) return;
-
     const auto key_len = node->GetHighKeyLen();
+    if (key_len == 0) return;
+
     high_meta_ = Metadata{offset, key_len, key_len};
-    StoreKey(ShiftAddr(this, offset), *high_key, key_len);
+    node->CopyHighKeyTo(ShiftAddr(this, offset));
   }
 
   /*##########################################################################*

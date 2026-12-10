@@ -8,7 +8,7 @@ endif()
 # project information
 project(
   bw_tree
-  VERSION "0.2.0"
+  VERSION "0.3.0"
   DESCRIPTION "An open-source Bw-tree library."
   LANGUAGES "CXX"
 )
@@ -44,7 +44,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     cpp-utility
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
-    GIT_TAG "6988e6ffd8069dc3ab9c2fd1e917646aefe2e454" # v0.21.1
+    GIT_TAG "cd12eadfcbc1e2efa6514ee12d4b95c510d1d6bc" # v0.22.0
   )
   FetchContent_MakeAvailable(cpp-utility)
 
@@ -52,7 +52,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     memory-manager
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager"
-    GIT_TAG "a448a50ea17cb9d9324dcf641e1e2ac4ae123604" # v0.8.0
+    GIT_TAG "0ab87f98a92d3de106dd1ce3fcf5af83a4b65edc" # v0.9.0
   )
   FetchContent_MakeAvailable(memory-manager)
 

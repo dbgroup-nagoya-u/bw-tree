@@ -29,11 +29,13 @@
 
 // our libraries
 #include <dbgroup/constants.hpp>
+#include <dbgroup/index/utility.hpp>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
 #include "dbgroup/index/bw_tree/component/metadata.hpp"
 #include "dbgroup/index/bw_tree/component/page_header.hpp"
+#include "dbgroup/index/bw_tree/utility.hpp"
 
 namespace dbgroup::index::bw_tree::component
 {
@@ -231,24 +233,6 @@ class NodeHeader : public PageHeader<Key, Comp>
   /*##########################################################################*
    * Public utilities
    *##########################################################################*/
-
-  /**
-   * @param key A target key to be compared.
-   * @retval true If the lowest key is the same as a given one.
-   * @retval false Otherwise.
-   */
-  [[nodiscard]]
-  auto
-  HasSameKey(                //
-      const Key& key) const  //
-      -> bool
-  {
-    if (leftmost_) return false;
-
-    const auto meta = meta_arr_[0];
-    const auto low_key = LoadKey<Key, kNodeCompKey>(GetKeyAddr(meta), meta.key_len);
-    return !kLess(key, low_key) && !kLess(low_key, key);
-  }
 
   /**
    * @brief Check whether a given key is beyond the key range of this node.
@@ -459,6 +443,20 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /**
+   * @param page_size The page size for each node.
+   * @return The capacity of a node for bulkloading records.
+   * @note The capacity excludes the space for a header and a highest key.
+   */
+  [[nodiscard]]
+  static constexpr auto
+  GetBulkCapacity(                      //
+      const size_t page_size) noexcept  //
+      -> size_t
+  {
+    return page_size - kHeaderSize - kMaxKeyLen;
+  }
+
+  /**
    * @brief Create a node filled with records up to a given fill factor for
    * bulkloading.
    *
@@ -482,7 +480,7 @@ class NodeHeader : public PageHeader<Key, Comp>
       const Verifier& verify = nullptr)
   {
     ReserveHighKey();
-    const auto max_usage = static_cast<size_t>((offset_ - kHeaderSize) * fill_factor);
+    const auto max_usage = static_cast<size_t>(GetBulkCapacity(page_size_) * fill_factor);
     for (; iter < iter_end; ++iter) {
       if constexpr (!std::is_null_pointer_v<Verifier>) {
         verify(iter);
@@ -574,10 +572,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    *##########################################################################*/
 
   /// @brief The maximum length of keys.
-  static constexpr size_t kMaxKeyLen = IsVarLenData<Key>() ? kMaxVarKeySize : sizeof(Key);
-
-  /// @brief The length of child pointers.
-  static constexpr size_t kPtrLen = sizeof(PageID);
+  static constexpr size_t kMaxKeyLen = MaxSize<Key, kMaxVarKeySize>();
 
   /// @brief The length of record metadata.
   static constexpr size_t kMetaSize = sizeof(Metadata);
@@ -663,8 +658,8 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @param meta Metadata of a corresponding record.
    * @return A target key.
-   * @note For variable-length keys, the returned key refers to a thread-local
-   * buffer.
+   * @note For variable-length keys, the returned key may refer to a
+   * thread-local buffer (see `LoadKey`).
    */
   [[nodiscard]]
   auto
@@ -740,6 +735,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
  private:
+  /*##########################################################################*
+   * Internal utilities
+   *##########################################################################*/
+
   /**
    * @brief Copy a record into an empty node as its lowest key.
    *
