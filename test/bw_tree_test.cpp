@@ -1112,6 +1112,67 @@ TEST(BwTreeIteratorTest, IteratorsReturnVariableLengthData)
   EXPECT_EQ(id, kNum);
 }
 
+TEST(BwTreeIteratorTest, IteratorsRetainCopiedEndKeys)
+{
+  constexpr size_t kBegin = 10;
+  constexpr size_t kMiddle = kRecNum / 2;
+  constexpr size_t kEnd = kRecNum - 10;
+
+  VarIndex index{};
+  std::vector<std::byte> payload(kLen);
+  for (size_t id = 0; id < kRecNum; ++id) {
+    auto key = MakeVarKey(id);
+    ASSERT_TRUE(index.Insert(key.data(), key.size() + 1, payload.data(), kLen));
+  }
+
+  // iterators must not refer to the given keys after their construction
+  const auto release_key = [](std::unique_ptr<std::string>& key) {
+    std::ranges::fill(*key, '\0');
+    key.reset();
+  };
+
+  {
+    auto begin_key = std::make_unique<std::string>(MakeVarKey(kBegin));
+    auto end_key = std::make_unique<std::string>(MakeVarKey(kEnd));
+    auto iter = index.Scan(std::make_tuple(begin_key->data(), begin_key->size() + 1, true),
+                           std::make_tuple(end_key->data(), end_key->size() + 1, true));
+    release_key(begin_key);
+    release_key(end_key);
+
+    size_t id = kBegin;
+    for (; iter && id != kMiddle; ++iter, ++id) {
+      ASSERT_STREQ(iter.GetKey(), MakeVarKey(id).c_str());
+    }
+    auto constructed = std::move(iter);
+    decltype(constructed) assigned{};
+    assigned = std::move(constructed);
+    for (; assigned; ++assigned, ++id) {
+      ASSERT_STREQ(assigned.GetKey(), MakeVarKey(id).c_str());
+    }
+    EXPECT_EQ(id, kEnd + 1);
+  }
+  {
+    auto begin_key = std::make_unique<std::string>(MakeVarKey(kBegin));
+    auto end_key = std::make_unique<std::string>(MakeVarKey(kEnd));
+    auto iter = index.ScanBackward(std::make_tuple(begin_key->data(), begin_key->size() + 1, true),
+                                   std::make_tuple(end_key->data(), end_key->size() + 1, true));
+    release_key(begin_key);
+    release_key(end_key);
+
+    size_t id = kEnd;
+    for (; iter && id != kMiddle; ++iter, --id) {
+      ASSERT_STREQ(iter.GetKey(), MakeVarKey(id).c_str());
+    }
+    auto constructed = std::move(iter);
+    decltype(constructed) assigned{};
+    assigned = std::move(constructed);
+    for (; assigned; ++assigned, --id) {
+      ASSERT_STREQ(assigned.GetKey(), MakeVarKey(id).c_str());
+    }
+    EXPECT_EQ(id, kBegin - 1);
+  }
+}
+
 /*############################################################################*
  * Test definitions: bulkload
  *############################################################################*/

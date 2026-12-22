@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -128,10 +129,10 @@ class Iterator
       EpochGuard guard)
       : mapping_table_{mapping_table}
       , root_{root}
-      , end_key_{kForward ? end_key : begin_key}  // backward scans end at the begin key
       , guard_{std::move(guard)}
       , has_record_{true}
   {
+    CopyEndKey(kForward ? end_key : begin_key);  // backward scans end at the begin key
     if constexpr (!kForward) {
       stack_.reserve(kExpectedTreeHeight);
     }
@@ -144,7 +145,6 @@ class Iterator
       Iterator&& obj) noexcept
       : mapping_table_{obj.mapping_table_}
       , root_{obj.root_}
-      , end_key_{std::move(obj.end_key_)}
       , guard_{std::move(obj.guard_)}
       , stack_{std::move(obj.stack_)}
       , has_record_{std::exchange(obj.has_record_, false)}
@@ -158,6 +158,7 @@ class Iterator
       , key_len_{obj.key_len_}
       , pay_len_{obj.pay_len_}
   {
+    CopyEndKey(obj.end_key_);
     std::memcpy(&key_[0], &(obj.key_[0]), kMaxKeySize);
     std::memcpy(&payload_[0], &(obj.payload_[0]), kMaxPaySize);
   }
@@ -171,7 +172,7 @@ class Iterator
 
     mapping_table_ = rhs.mapping_table_;
     root_ = rhs.root_;
-    end_key_ = std::move(rhs.end_key_);
+    CopyEndKey(rhs.end_key_);
     guard_ = std::move(rhs.guard_);
     stack_ = std::move(rhs.stack_);
     has_record_ = std::exchange(rhs.has_record_, false);
@@ -574,6 +575,27 @@ class Iterator
   }
 
   /**
+   * @brief Set the end key of a scan range.
+   *
+   * @param end_key An end key given from a user or another iterator.
+   * @note Variable-length keys are copied into this iterator so that callers
+   * can release them.
+   */
+  void
+  CopyEndKey(  //
+      const ScanKey<Key>& end_key) noexcept
+  {
+    end_key_ = end_key;
+    if constexpr (IsVarLenData<Key>()) {
+      if (!end_key_) return;
+
+      auto& [key, key_len, closed] = *end_key_;
+      std::memcpy(&end_key_buf_[0], key, key_len);
+      key = std::bit_cast<Key>(&end_key_buf_[0]);
+    }
+  }
+
+  /**
    * @brief Prepare the records of a given logical node for scanning.
    *
    * @param head The head of a target logical node.
@@ -755,6 +777,9 @@ class Iterator
   /// @brief The key to finish scanning (i.e., the begin key for backward
   /// scans).
   ScanKey<Key> end_key_{};
+
+  /// @brief A buffer for retaining a variable-length end key.
+  alignas(alignof(KeyWOPtr)) std::byte end_key_buf_[IsVarLenData<Key>() ? kMaxVarKeySize : 1]{};
 
   /// @brief A guard instance to prevent nodes from being released.
   EpochGuard guard_{};

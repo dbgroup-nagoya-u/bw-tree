@@ -20,6 +20,7 @@
 // C++ standard libraries
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cassert>
 #include <chrono>
@@ -374,6 +375,9 @@ class BwTree
    * index (long-lived iterators delay the release of garbage). Since GC guards
    * cannot be nested, a thread holding the iterator must not call the other
    * APIs of this index or the indexes sharing its mapping table.
+   * @note If keys have variable-length data, the iterator copies the key to
+   * finish scanning, so callers can release the given keys after this function
+   * returns.
    */
   [[nodiscard]]
   auto
@@ -401,6 +405,9 @@ class BwTree
    * index (long-lived iterators delay the release of garbage). Since GC guards
    * cannot be nested, a thread holding the iterator must not call the other
    * APIs of this index or the indexes sharing its mapping table.
+   * @note If keys have variable-length data, the iterator copies the key to
+   * finish scanning, so callers can release the given keys after this function
+   * returns.
    */
   [[nodiscard]]
   auto
