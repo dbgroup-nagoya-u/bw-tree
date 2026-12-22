@@ -46,7 +46,7 @@ threadNumbers:
       settings:
         DBGROUP_TEST_THREAD_NUM: 256
 
-defaltSettings:
+defaultSettings:
   default: default
   description: "Default parameters"
   choices:

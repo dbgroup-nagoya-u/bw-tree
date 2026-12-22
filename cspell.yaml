@@ -1,0 +1,38 @@
+version: "0.2"
+enabledFileTypes:
+  "*": true
+  ignore: false
+useGitignore: true
+ignorePaths:
+  - .clang-format
+  - .clang-tidy
+  - .gitignore
+  - .vscode
+  - cspell.yaml
+ignoreRegExpList:
+  # include directives (e.g., `#include <cstddef>`)
+  - "/#include\\s*[<\"][^>\"]*[>\"]/g"
+  # NOLINT comments with check names (e.g., `NOLINTNEXTLINE(bugprone-*)`)
+  - "/NOLINT(?:BEGIN|END|NEXTLINE)?(?:\\([^)]*\\))?/g"
+  # compiler/CMake options (e.g., `-DCMAKE_BUILD_TYPE`, `-Wextra`, `-fsanitize`)
+  - "/(?<![\\w-])-[DWf][\\w-]*/g"
+overrides:
+  # C++ code blocks in Markdown documents
+  - filename: "**/*.md"
+    dictionaries:
+      - cpp
+      - cpp-legacy
+      - cpp-refined
+words:
+  - bulkload
+  - bulkloaded
+  - bulkloading
+  - ctest
+  - dbgroup
+  - endfunction
+  - JPNP
+  - KAKENHI
+  - NEDO
+  - STREQ
+  - STREQUAL
+  - varlen
