@@ -2627,6 +2627,94 @@ class BwTree
   }
 
   /*##########################################################################*
+   * Internal class definitions
+   *##########################################################################*/
+
+  struct BulkNodes {
+    /*########################################################################*
+     * Public constructors and assignment operators
+     *########################################################################*/
+
+    /**
+     * @brief Construct a new object without any nodes.
+     *
+     * @param tree A Bw-tree that has constructed nodes.
+     */
+    explicit BulkNodes(  //
+        BwTree* tree)
+        : tree{tree}
+    {
+    }
+
+    BulkNodes(  //
+        BulkNodes&& obj) noexcept
+        : tree{obj.tree}
+        , pids{std::exchange(obj.pids, {})}
+    {
+    }
+
+    BulkNodes(const BulkNodes&) = delete;
+    auto operator=(const BulkNodes&) -> BulkNodes& = delete;
+    auto operator=(BulkNodes&&) -> BulkNodes& = delete;
+
+    /*########################################################################*
+     * Public destructors
+     *########################################################################*/
+
+    /**
+     * @brief Destroy the object and release the owned nodes.
+     *
+     * Since the owned nodes are not reachable from the root, they are released
+     * immediately without garbage collection.
+     *
+     * @note Deleting page IDs throws an exception only if memory is exhausted
+     * during cleanup, so terminating is acceptable.
+     */
+    ~BulkNodes()  // NOLINT(bugprone-exception-escape)
+    {
+      for (const auto pid : pids) {
+        tree->FreeNode(tree->mapping_table_->Load(pid));
+        tree->mapping_table_->Store(pid, nullptr);
+        tree->mapping_table_->DeletePageID(pid);
+      }
+    }
+
+    /*########################################################################*
+     * Public member variables
+     *########################################################################*/
+
+    /// @brief A Bw-tree that has constructed nodes.
+    BwTree* tree{};
+
+    /// @brief The page IDs of the owned nodes.
+    std::vector<PageID> pids{};
+  };
+
+  struct DeltaPageCleaner {
+    /*########################################################################*
+     * Public constructors and assignment operators
+     *########################################################################*/
+
+    constexpr DeltaPageCleaner() = default;
+
+    DeltaPageCleaner(const DeltaPageCleaner&) = delete;
+    DeltaPageCleaner(DeltaPageCleaner&&) = delete;
+
+    auto operator=(const DeltaPageCleaner&) -> DeltaPageCleaner& = delete;
+    auto operator=(DeltaPageCleaner&&) -> DeltaPageCleaner& = delete;
+
+    /*########################################################################*
+     * Public destructors
+     *########################################################################*/
+
+    /**
+     * @brief Free the delta-record page retained by this thread.
+     *
+     */
+    ~DeltaPageCleaner() { ::dbgroup::memory::Release<DeltaPage>(tls_delta_page_); }
+  };
+
+  /*##########################################################################*
    * Internal verifiers
    *##########################################################################*/
 
@@ -2795,94 +2883,6 @@ class BwTree
       throw std::logic_error{"Bulkloading requires an empty index."};
     }
   }
-
-  /*##########################################################################*
-   * Internal class definitions
-   *##########################################################################*/
-
-  struct BulkNodes {
-    /*########################################################################*
-     * Public constructors and assignment operators
-     *########################################################################*/
-
-    /**
-     * @brief Construct a new object without any nodes.
-     *
-     * @param tree A Bw-tree that has constructed nodes.
-     */
-    explicit BulkNodes(  //
-        BwTree* tree)
-        : tree{tree}
-    {
-    }
-
-    BulkNodes(  //
-        BulkNodes&& obj) noexcept
-        : tree{obj.tree}
-        , pids{std::exchange(obj.pids, {})}
-    {
-    }
-
-    BulkNodes(const BulkNodes&) = delete;
-    auto operator=(const BulkNodes&) -> BulkNodes& = delete;
-    auto operator=(BulkNodes&&) -> BulkNodes& = delete;
-
-    /*########################################################################*
-     * Public destructors
-     *########################################################################*/
-
-    /**
-     * @brief Destroy the object and release the owned nodes.
-     *
-     * Since the owned nodes are not reachable from the root, they are released
-     * immediately without garbage collection.
-     *
-     * @note Deleting page IDs throws an exception only if memory is exhausted
-     * during cleanup, so terminating is acceptable.
-     */
-    ~BulkNodes()  // NOLINT(bugprone-exception-escape)
-    {
-      for (const auto pid : pids) {
-        tree->FreeNode(tree->mapping_table_->Load(pid));
-        tree->mapping_table_->Store(pid, nullptr);
-        tree->mapping_table_->DeletePageID(pid);
-      }
-    }
-
-    /*########################################################################*
-     * Public member variables
-     *########################################################################*/
-
-    /// @brief A Bw-tree that has constructed nodes.
-    BwTree* tree{};
-
-    /// @brief The page IDs of the owned nodes.
-    std::vector<PageID> pids{};
-  };
-
-  struct DeltaPageCleaner {
-    /*########################################################################*
-     * Public constructors and assignment operators
-     *########################################################################*/
-
-    constexpr DeltaPageCleaner() = default;
-
-    DeltaPageCleaner(const DeltaPageCleaner&) = delete;
-    DeltaPageCleaner(DeltaPageCleaner&&) = delete;
-
-    auto operator=(const DeltaPageCleaner&) -> DeltaPageCleaner& = delete;
-    auto operator=(DeltaPageCleaner&&) -> DeltaPageCleaner& = delete;
-
-    /*########################################################################*
-     * Public destructors
-     *########################################################################*/
-
-    /**
-     * @brief Free the delta-record page retained by this thread.
-     *
-     */
-    ~DeltaPageCleaner() { ::dbgroup::memory::Release<DeltaPage>(tls_delta_page_); }
-  };
 
   /*##########################################################################*
    * Static assertions
