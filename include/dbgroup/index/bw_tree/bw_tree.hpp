@@ -2748,7 +2748,8 @@ class BwTree
     if (page_size < k512 || k64Ki < page_size || !std::has_single_bit(page_size)) [[unlikely]] {
       throw std::invalid_argument{"The page size must be 512, 1024, 2048, ..., or 65536."};
     }
-    if (page_size / 4 < kMaxKeyLen + kMaxPayLen) [[unlikely]] {
+    constexpr size_t kMaxRecLen = kMaxKeyLen + std::max(kMaxPayLen, kPtrLen) + kMetaSize;
+    if (kMaxRecLen > (page_size - kHeaderSize) / 3) [[unlikely]] {
       throw std::invalid_argument{"The page size is too small for keys and payloads."};
     }
     return static_cast<uint32_t>(page_size);

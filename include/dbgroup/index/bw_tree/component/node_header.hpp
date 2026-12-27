@@ -873,8 +873,10 @@ class NodeHeader : public PageHeader<Key, Comp>
   /**
    * @brief Copy a record into a given node.
    *
-   * If a split-right node is given and the current node is more than half full,
-   * this function switches to the split-right node before copying the record.
+   * If a split-right node is given and the current node is more than half full
+   * or cannot store the record without using the space reserved for a highest
+   * key, this function switches to the split-right node before copying the
+   * record.
    *
    * @tparam NodeT A class of nodes.
    * @param node A target base node.
@@ -892,7 +894,9 @@ class NodeHeader : public PageHeader<Key, Comp>
   {
     const auto rec_len = meta.rec_len;
     NodeHeader* dest = node;
-    if (r_node && dest->usage_ > (dest->page_size_ - kHeaderSize) / 2) {
+    if (r_node
+        && (dest->usage_ > (dest->page_size_ - kHeaderSize) / 2
+            || kHeaderSize + kMetaSize * (dest->rec_num_ + 1) + rec_len > dest->offset_)) {
       // switch to the split-right node
       node = r_node;
       r_node = nullptr;

@@ -749,7 +749,7 @@ TEST(BwTreeBuilderTest, InvalidPageSizesThrowExceptions)
         << "page size: " << page_size;
   }
 
-  // the maximum record size must be at most a fourth of a page
+  // the maximum record size must be at most a third of a page
   EXPECT_THROW(std::ignore = LargePayIndex::Builder{}.SetPageSize(kSmallPageSize).Build(),
                std::invalid_argument);
   EXPECT_NO_THROW(std::ignore = LargePayIndex::Builder{}.SetPageSize(kPageSize).Build());
@@ -840,6 +840,46 @@ TEST(BwTreeLengthTest, InvalidVariableLengthPayloadsThrowExceptions)
   EXPECT_EQ(ReadVar(index, kKey), payload);
   EXPECT_TRUE(index.Update(kKey, kLen, payload.data(), 0));
   EXPECT_EQ(ReadVar(index, kKey), std::vector<std::byte>{});
+}
+
+TEST(BwTreeLengthTest, SplitsKeepSpaceForLongestHighKeys)
+{
+  constexpr size_t kStride = 37;
+  constexpr size_t kMaxLen = kMaxVarKeySize - 1;  // keep space for terminators
+
+  // use keys of various lengths or only long keys
+  for (const size_t range : {kMaxLen - std::to_string(kRecNum).size(), kMaxLen / 4}) {
+    // the first digits determine the order of keys, and the others are padding
+    std::vector<std::string> sorted{};
+    sorted.reserve(kRecNum);
+    for (size_t i = 0; i < kRecNum; ++i) {
+      sorted.emplace_back(std::to_string(kRecNum + i)).resize(kMaxLen - (i * kStride % range), 'a');
+    }
+
+    for (const bool ascending : {true, false}) {
+      // NOTE: inner nodes of 1 KiB have only two of the longest keys, and so
+      // inserting only long keys in descending order keeps increasing heights
+      if (!ascending && range < kMaxLen / 2) continue;
+
+      VarKeyIndex index{kPageSize};
+      for (size_t i = 0; i < kRecNum; ++i) {
+        const auto pos = ascending ? i : kRecNum - 1 - i;
+        auto& key = sorted[pos];
+        ASSERT_TRUE(index.Insert(key.data(), key.size() + 1, pos, kLen));
+      }
+
+      size_t pos = 0;
+      for (auto&& iter = index.Scan(); iter; ++iter, ++pos) {
+        ASSERT_LT(pos, kRecNum);
+        ASSERT_STREQ(iter.GetKey(), sorted[pos].data());
+        ASSERT_EQ(iter.GetPayload(), pos);
+      }
+      EXPECT_EQ(pos, kRecNum);
+      for (auto& key : sorted) {
+        ASSERT_TRUE(index.Read(key.data(), key.size() + 1, nullptr));
+      }
+    }
+  }
 }
 
 /*############################################################################*
