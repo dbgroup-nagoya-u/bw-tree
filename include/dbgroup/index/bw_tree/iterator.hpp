@@ -284,11 +284,11 @@ class Iterator
       if constexpr (kForward) {
         const auto* high_node = static_cast<const LeafNode*>(nodes_.front());
         key_len_ = high_node->CopyHighKeyTo(&key_[0]);
-        head = SiblingScan(high_node->template GetNext<PageID>(), GetSearchKey());
+        head = SiblingScan(high_node->template GetNext<PageID>(), GetSearchKey(), key_len_);
       } else {
         const auto* low_node = static_cast<const LeafNode*>(nodes_.back());
         key_len_ = low_node->CopyLowKeyTo(&key_[0]);
-        head = SiblingScanReverse(GetSearchKey());
+        head = SiblingScanReverse(GetSearchKey(), key_len_);
         closed = kOpen;
       }
       Initialize(head, std::make_tuple(GetSearchKey(), key_len_, closed));
@@ -396,19 +396,19 @@ class Iterator
     if constexpr (kForward) {
       if (!start_key) return mapping_table_->template Load<DeltaRec>(SearchLeftmostLeaf());
 
-      const auto& key = std::get<0>(*start_key);
+      const auto& [key, key_len, closed] = *start_key;
       std::vector<PageID> stack{};
       stack.reserve(kExpectedTreeHeight);
       SiblingMoves moves{};
-      ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack, key, kClosed, moves);
-      return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, kClosed, stack, moves);
+      ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack, key, key_len, kClosed, moves);
+      return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, key_len, kClosed, stack, moves);
     } else {
       if (!start_key) return SearchRightmostLeaf();
 
       const auto& [key, key_len, closed] = *start_key;
       SiblingMoves moves{};
-      ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack_, key, closed, moves);
-      return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, closed, stack_, moves);
+      ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack_, key, key_len, closed, moves);
+      return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, key_len, closed, stack_, moves);
     }
   }
 
@@ -451,7 +451,7 @@ class Iterator
       const auto rc = DeltaChain::SearchRightmost(head, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
         head = ReadOnlyOps::MoveToSibling(  //
-            *mapping_table_, out_ptr, nullptr, kClosed, stack_, moves);
+            *mapping_table_, out_ptr, nullptr, 0, kClosed, stack_, moves);
         if (!head) {
           if (stack_.empty()) {
             stack_.emplace_back(root_->load(kRelaxed));
@@ -478,6 +478,7 @@ class Iterator
    *
    * @param pid The page ID of a sibling node.
    * @param key A begin key (i.e., the highest key of the previous node).
+   * @param key_len The length of the search key.
    * @return The head of a logical node that includes the begin key.
    * @note If the sibling node has been merged into its left sibling, this
    * function returns the head of the left one.
@@ -486,14 +487,15 @@ class Iterator
   auto
   SiblingScan(  //
       const PageID pid,
-      const Key& key) const  //
+      const Key& key,
+      const size_t key_len) const  //
       -> const DeltaRec*
   {
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     stack.emplace_back(pid);
     SiblingMoves moves{};
-    return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, kClosed, stack, moves);
+    return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, key_len, kClosed, stack, moves);
   }
 
   /**
@@ -501,6 +503,7 @@ class Iterator
    * scan.
    *
    * @param key An end key (i.e., the lowest key of the current node).
+   * @param key_len The length of the search key.
    * @return The head of a logical node that includes keys just less than the
    * end key.
    * @note This function resumes searching from the lowest ancestor in the
@@ -509,7 +512,8 @@ class Iterator
    */
   auto
   SiblingScanReverse(  //
-      const Key& key)  //
+      const Key& key,
+      const size_t key_len)  //
       -> const DeltaRec*
   {
     stack_.pop_back();  // the current leaf node
@@ -528,8 +532,8 @@ class Iterator
     }
 
     SiblingMoves moves{};
-    ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack_, key, kOpen, moves);
-    return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, kOpen, stack_, moves);
+    ReadOnlyOps::SearchNode(*mapping_table_, *root_, stack_, key, key_len, kOpen, moves);
+    return ReadOnlyOps::GetHead(*mapping_table_, *root_, key, key_len, kOpen, stack_, moves);
   }
 
   /*##########################################################################*
@@ -658,11 +662,11 @@ class Iterator
       auto& base = bases_.emplace_back(BaseRange{node, 0, node->GetRecordCount()});
       if (low_key) {
         const auto& [key, key_len, closed] = *low_key;
-        base.begin = SearchBasePos(node, key, !closed);
+        base.begin = SearchBasePos(node, key, key_len, !closed);
       }
       if (high_key) {
         const auto& [key, key_len, closed] = *high_key;
-        base.end = SearchBasePos(node, key, closed);
+        base.end = SearchBasePos(node, key, key_len, closed);
       }
     }
 #if defined(__GNUC__) && !defined(__clang__)
@@ -696,6 +700,7 @@ class Iterator
   /**
    * @param node A base node.
    * @param key A search key.
+   * @param key_len The length of the search key.
    * @param include_eq A flag for counting a record with the same key.
    * @return The number of records in a given node whose keys are less than
    * (or equal to if `include_eq` is true) a given key.
@@ -707,10 +712,11 @@ class Iterator
   SearchBasePos(  //
       const LeafNode* node,
       const Key& key,
+      const size_t key_len,
       const bool include_eq)  //
       -> size_t
   {
-    const auto [rc, pos] = node->SearchRecord(key);
+    const auto [rc, pos] = node->SearchRecord(key, key_len);
     return pos + static_cast<size_t>(include_eq && rc == ReturnCode::kRecordFound);
   }
 

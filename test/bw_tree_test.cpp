@@ -51,6 +51,21 @@
 
 namespace dbgroup::index
 {
+namespace bw_tree::test
+{
+/**
+ * @brief A user-defined variable-length key that may include null characters.
+ *
+ * The length of a key consists of the lengths of this header and data. This
+ * class is packed because keys compared in place must not require alignment.
+ */
+struct [[gnu::packed]] BinKey {
+  /// @brief The length of the following data.
+  uint32_t len{};
+};
+
+}  // namespace bw_tree::test
+
 /**
  * @brief Treat C strings as variable-length keys in this test.
  *
@@ -59,6 +74,19 @@ namespace dbgroup::index
 template <>
 constexpr auto
 IsVarLenData<char*>() noexcept  //
+    -> bool
+{
+  return true;
+}
+
+/**
+ * @brief Treat user-defined keys as variable-length ones in this test.
+ *
+ * @retval true always.
+ */
+template <>
+constexpr auto
+IsVarLenData<bw_tree::test::BinKey*>() noexcept  //
     -> bool
 {
   return true;
@@ -84,6 +112,108 @@ struct VarComp {
     return std::strcmp(a, b) < 0;
   }
 };
+
+/**
+ * @brief A comparator for user-defined keys.
+ *
+ */
+struct BinComp {
+  auto
+  operator()(  //
+      const BinKey* const a,
+      const BinKey* const b) const noexcept  //
+      -> bool
+  {
+    return Compare(a + 1, a->len, b + 1, b->len) < 0;
+  }
+
+  /**
+   * @brief Compare the data of keys, and shorter keys precede longer ones if
+   * they have the same prefix.
+   */
+  static auto
+  Compare(  //
+      const void* const a,
+      const size_t a_len,
+      const void* const b,
+      const size_t b_len) noexcept  //
+      -> int
+  {
+    const auto cmp = std::memcmp(a, b, std::min(a_len, b_len));
+    if (cmp != 0) return cmp;
+    return static_cast<int>(a_len > b_len) - static_cast<int>(a_len < b_len);
+  }
+};
+
+/**
+ * @brief A comparator for user-defined keys with in-place comparison.
+ *
+ */
+struct InPlaceBinComp : public BinComp {
+  static auto
+  CompareInPlace(  //
+      const BinKey* const key,
+      const size_t key_len,
+      const void* const index_key,
+      const size_t index_key_len) noexcept  //
+      -> int
+  {
+    ++call_num_;
+    constexpr auto kHeader = sizeof(BinKey);
+    if (index_key_len < kHeader) return 1;      // corrupted
+    return Compare(key + 1, key_len - kHeader,  //
+                   static_cast<const std::byte*>(index_key) + kHeader, index_key_len - kHeader);
+  }
+
+  /// @brief The number of times of in-place comparison.
+  static inline thread_local size_t call_num_{};
+};
+static_assert(!InPlaceComparable<BinComp, BinKey*>);
+static_assert(InPlaceComparable<InPlaceBinComp, BinKey*>);
+
+/**
+ * @brief A fixed-length binary key.
+ *
+ * @tparam kKeySize The size of this key.
+ */
+template <size_t kKeySize>
+struct FixedKey {
+  /// @brief Binary data compared in lexicographical order.
+  std::array<uint8_t, kKeySize> data{};
+};
+
+/**
+ * @brief A comparator for fixed-length binary keys with in-place comparison.
+ *
+ * @tparam Key A key class.
+ */
+template <class Key>
+struct InPlaceFixedComp {
+  auto
+  operator()(  //
+      const Key& a,
+      const Key& b) const noexcept  //
+      -> bool
+  {
+    return a.data < b.data;
+  }
+
+  static auto
+  CompareInPlace(  //
+      const Key& key,
+      const size_t key_len,
+      const void* const index_key,
+      const size_t index_key_len) noexcept  //
+      -> int
+  {
+    ++call_num_;
+    return std::memcmp(key.data.data(), index_key, std::min(key_len, index_key_len));
+  }
+
+  /// @brief The number of times of in-place comparison.
+  static inline thread_local size_t call_num_{};
+};
+static_assert(InPlaceComparable<InPlaceFixedComp<FixedKey<64>>, FixedKey<64>>);
 
 /**
  * @brief A payload class that is too large for small pages.
@@ -128,6 +258,9 @@ constexpr size_t kMaxMergedSize = kPageSize / 4;
 
 /// @brief The length of variable-length payloads written at first.
 constexpr size_t kVarPayLen = 8;
+
+/// @brief The number of user-defined keys that have the same prefix.
+constexpr uint32_t kBinPadNum = 4;
 
 /// @brief The number of threads for multi-threaded bulkloading.
 constexpr size_t kBulkThreadNum = 4;
@@ -184,6 +317,41 @@ using Entry = std::tuple<uint64_t, uint64_t>;
 /*############################################################################*
  * Global utilities
  *############################################################################*/
+
+/**
+ * @param id The identifier of a key.
+ * @return The buffer of a user-defined key.
+ * @note The order of keys is the same as that of identifiers. Every
+ * `kBinPadNum` keys have the same prefix and differ only in the number of
+ * trailing null characters.
+ */
+auto
+MakeBinKey(             //
+    const uint32_t id)  //
+    -> std::vector<BinKey>
+{
+  const auto prefix = id / kBinPadNum;
+  const std::array<uint8_t, sizeof(uint32_t) + kBinPadNum> data{
+      static_cast<uint8_t>(prefix >> 24U), static_cast<uint8_t>(prefix >> 16U),
+      static_cast<uint8_t>(prefix >> 8U), static_cast<uint8_t>(prefix)};
+
+  std::vector<BinKey> key(1 + (data.size() / sizeof(BinKey)));
+  key[0].len = sizeof(uint32_t) + (id % kBinPadNum);
+  std::memcpy(&key[1], data.data(), key[0].len);
+  return key;
+}
+
+/**
+ * @param key A user-defined key.
+ * @return The length of a given key including its header.
+ */
+auto
+GetBinKeyLen(                        //
+    const std::vector<BinKey>& key)  //
+    -> size_t
+{
+  return sizeof(BinKey) + key[0].len;
+}
 
 /**
  * @brief Add a payload to a current payload.
@@ -672,6 +840,140 @@ TEST(BwTreeLengthTest, InvalidVariableLengthPayloadsThrowExceptions)
   EXPECT_EQ(ReadVar(index, kKey), payload);
   EXPECT_TRUE(index.Update(kKey, kLen, payload.data(), 0));
   EXPECT_EQ(ReadVar(index, kKey), std::vector<std::byte>{});
+}
+
+/*############################################################################*
+ * Test definitions: user-defined variable-length keys
+ *############################################################################*/
+
+/**
+ * @brief A fixture for testing user-defined keys with each comparator.
+ *
+ * @tparam Comp A comparator class.
+ */
+template <class Comp>
+class BwTreeUserDefinedKeyTest : public ::testing::Test
+{
+};
+
+using BinComps = ::testing::Types<BinComp, InPlaceBinComp>;
+TYPED_TEST_SUITE(BwTreeUserDefinedKeyTest, BinComps);
+
+TYPED_TEST(BwTreeUserDefinedKeyTest, RecordsAreSortedByGivenComparators)
+{
+  using BinIndex = BwTree<BinKey*, uint64_t, TypeParam>;
+  constexpr uint32_t kStride = 7;  // coprime to the number of records
+  constexpr uint32_t kBegin = kRecNum / 4;
+  constexpr uint32_t kEnd = kRecNum / 2;
+  const auto is_live = [](const uint64_t id) { return id < kBegin || id % 8 == 0; };
+
+  BinIndex index{};
+  typename BinIndex::PayloadBuf buf{};
+  InPlaceBinComp::call_num_ = 0;
+
+  // write records in non-sequential order and delete most of them
+  for (uint32_t i = 0; i < kRecNum; ++i) {
+    const auto id = static_cast<uint32_t>((size_t{i} * kStride) % kRecNum);
+    auto key = MakeBinKey(id);
+    ASSERT_FALSE(index.Read(key.data(), GetBinKeyLen(key), &buf));
+    ASSERT_TRUE(index.Insert(key.data(), GetBinKeyLen(key), id, kLen));
+  }
+  for (uint32_t id = 0; id < kRecNum; ++id) {
+    if (is_live(id)) continue;
+    auto key = MakeBinKey(id);
+    ASSERT_TRUE(index.Delete(key.data(), GetBinKeyLen(key)));
+  }
+  for (uint32_t id = 0; id < kRecNum; ++id) {
+    auto key = MakeBinKey(id);
+    ASSERT_EQ(index.Read(key.data(), GetBinKeyLen(key), &buf), is_live(id));
+    if (is_live(id)) {
+      ASSERT_EQ(buf.Get(), id);
+    }
+  }
+
+  // scan a part of records in both directions
+  std::vector<uint64_t> expected{};
+  for (uint64_t id = kBegin / 2; id <= kEnd; ++id) {
+    if (is_live(id)) {
+      expected.emplace_back(id);
+    }
+  }
+  auto begin = MakeBinKey(kBegin / 2);
+  auto end = MakeBinKey(kEnd);
+  const auto begin_key = std::make_tuple(begin.data(), GetBinKeyLen(begin), kClosed);
+  const auto end_key = std::make_tuple(end.data(), GetBinKeyLen(end), kClosed);
+  std::vector<uint64_t> actual{};
+  for (auto iter = index.Scan(begin_key, end_key); iter; ++iter) {
+    actual.emplace_back(iter.GetPayload());
+  }
+  EXPECT_EQ(actual, expected);
+  actual.clear();
+  for (auto iter = index.ScanBackward(begin_key, end_key); iter; ++iter) {
+    actual.emplace_back(iter.GetPayload());
+  }
+  std::reverse(actual.begin(), actual.end());
+  EXPECT_EQ(actual, expected);
+
+  // keys are compared in place only if possible
+  constexpr auto kInPlace = InPlaceComparable<TypeParam, BinKey*>;
+  EXPECT_EQ(InPlaceBinComp::call_num_ > 0, kInPlace);
+}
+
+/*############################################################################*
+ * Test definitions: user-defined fixed-length keys
+ *############################################################################*/
+
+/**
+ * @brief A fixture for testing fixed-length keys with each size.
+ *
+ * @tparam Key A key class.
+ */
+template <class Key>
+class BwTreeFixedKeyTest : public ::testing::Test
+{
+};
+
+using FixedKeys = ::testing::Types<FixedKey<16>, FixedKey<64>>;
+TYPED_TEST_SUITE(BwTreeFixedKeyTest, FixedKeys);
+
+TYPED_TEST(BwTreeFixedKeyTest, RecordsAreSortedByInPlaceComparators)
+{
+  using Comp = InPlaceFixedComp<TypeParam>;
+  using FixedIndex = BwTree<TypeParam, uint64_t, Comp>;
+  constexpr uint32_t kStride = 7;  // coprime to the number of records
+  const auto make_key = [](const uint32_t id) {
+    TypeParam key{};
+    for (size_t i = 0; i < sizeof(id); ++i) {  // big endian
+      key.data[sizeof(TypeParam) - 1 - i] = static_cast<uint8_t>(id >> (8U * i));
+    }
+    return key;
+  };
+
+  FixedIndex index{};
+  typename FixedIndex::PayloadBuf buf{};
+  Comp::call_num_ = 0;
+
+  // write records in non-sequential order and delete a half of them
+  for (uint32_t i = 0; i < kRecNum; ++i) {
+    const auto id = static_cast<uint32_t>((size_t{i} * kStride) % kRecNum);
+    ASSERT_TRUE(index.Insert(make_key(id), sizeof(TypeParam), id, kLen));
+  }
+  for (uint32_t id = 1; id < kRecNum; id += 2) {
+    ASSERT_TRUE(index.Delete(make_key(id), sizeof(TypeParam)));
+  }
+  for (uint32_t id = 0; id < kRecNum; ++id) {
+    ASSERT_EQ(index.Read(make_key(id), sizeof(TypeParam), &buf), id % 2 == 0);
+    if (id % 2 == 0) {
+      ASSERT_EQ(buf.Get(), id);
+    }
+  }
+
+  uint64_t expected = 0;
+  for (auto iter = index.Scan(); iter; ++iter, expected += 2) {
+    ASSERT_EQ(iter.GetPayload(), expected);
+  }
+  EXPECT_GE(expected, kRecNum);
+  EXPECT_GT(Comp::call_num_, 0UL);
 }
 
 /*############################################################################*

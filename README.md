@@ -106,6 +106,21 @@ If any parameter is invalid, `Build` throws `std::invalid_argument`.
 
 We provide the same read/write APIs for the implemented indexes. See [here](https://github.com/dbgroup-nagoya-u/index-benchmark/wiki/Common-APIs-for-Index-Implementations) for common APIs and usage examples.
 
+### Comparators for In-Place Comparison
+
+This library loads stored keys and passes them to `operator()` of a comparator by default. Fixed-length keys and variable-length keys that require alignment are copied in this step. If a comparator also has `CompareInPlace` (i.e., it satisfies the `::dbgroup::index::InPlaceComparable` concept in [cpp-utility](https://github.com/dbgroup-nagoya-u/cpp-utility)), searches in base nodes and delta chains use this function to compare keys without copying them, and one call is sufficient to check whether keys are equivalent. This is effective for variable-length keys, which are used by specializing `::dbgroup::index::IsVarLenData`, and large fixed-length keys.
+
+```cpp
+struct Comp {
+  auto operator()(const Key& lhs, const Key& rhs) const noexcept -> bool;  // lhs < rhs
+
+  // return a negative value, zero, or a positive value if key is less than, equal to, or greater than index_key
+  auto CompareInPlace(const Key& key, size_t key_len, const void* index_key, size_t index_key_len) const noexcept -> int;
+};
+```
+
+`CompareInPlace` must have the same order as `operator()`. This function must read only `[index_key, index_key + index_key_len)`. Since `index_key` may be unaligned, the alignment of keys must be one (e.g., strings and packed structures); otherwise, providing `CompareInPlace` causes a compile error. `::dbgroup::index::CompareAsCString` provides this function for null-terminated strings.
+
 ## Acknowledgments
 
 This work is based on results from project JPNP16007 commissioned by the New Energy and Industrial Technology Development Organization (NEDO), and it was supported partially by KAKENHI (JP20K19804, JP21H03555, JP22H03594, and JP25K21206).

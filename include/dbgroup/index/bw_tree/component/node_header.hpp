@@ -238,6 +238,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    * @brief Check whether a given key is beyond the key range of this node.
    *
    * @param key A target key to be compared.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open intervals (false checks
    * keys just less than a given key).
    * @retval true If a given key is greater than or equal to (or greater than
@@ -248,13 +249,15 @@ class NodeHeader : public PageHeader<Key, Comp>
   auto
   IsInSibling(  //
       const Key& key,
+      const size_t key_len,
       const bool closed) const  //
       -> bool
   {
     if (hk_len_ == 0) return false;
 
-    const auto high_key = LoadKey<Key, kNodeCompKey>(GetHighKeyAddr(), hk_len_);
-    return closed ? !kLess(key, high_key) : kLess(high_key, key);
+    const auto* high_addr = GetHighKeyAddr();
+    return closed ? !IsLessThan<Comp, kNodeCompKey>(key, key_len, high_addr, hk_len_)
+                  : IsGreaterThan<Comp, kNodeCompKey>(key, key_len, high_addr, hk_len_);
   }
 
   /**
@@ -264,6 +267,7 @@ class NodeHeader : public PageHeader<Key, Comp>
    * position that is greater than the specified key.
    *
    * @param key A target key.
+   * @param key_len The length of the search key.
    * @return The pair of record's existence and the searched position.
    * @note This function assumes that the given key must be in the range of
    * this node. If the given key is greater than the highest key of this node,
@@ -271,8 +275,9 @@ class NodeHeader : public PageHeader<Key, Comp>
    */
   [[nodiscard]]
   auto
-  SearchRecord(              //
-      const Key& key) const  //
+  SearchRecord(  //
+      const Key& key,
+      const size_t key_len) const  //
       -> std::pair<ReturnCode, size_t>
   {
     // the leftmost record in the leftmost inner node does not have a key
@@ -280,11 +285,10 @@ class NodeHeader : public PageHeader<Key, Comp>
     auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto index_key = GetRecordKey(meta_arr_[pos]);
-
-      if (kLess(key, index_key)) {  // a target key is in a left side
+      const auto cmp = CompareRecordKey(key, key_len, meta_arr_[pos]);
+      if (cmp < 0) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (kLess(index_key, key)) {  // a target key is in a right side
+      } else if (cmp > 0) {  // a target key is in a right side
         begin_pos = static_cast<int64_t>(pos) + 1;
       } else {  // find an equivalent key
         // a logically deleted record only remains as a lowest key
@@ -668,6 +672,24 @@ class NodeHeader : public PageHeader<Key, Comp>
       -> Key
   {
     return LoadKey<Key, kNodeRecKey>(GetKeyAddr(meta), meta.key_len);
+  }
+
+  /**
+   * @param key A search key.
+   * @param key_len The length of the search key.
+   * @param meta Metadata of a target record.
+   * @return The result of comparing the search key with the record key.
+   * @see CompareKey
+   */
+  [[nodiscard]]
+  auto
+  CompareRecordKey(  //
+      const Key& key,
+      const size_t key_len,
+      const Metadata meta) const  //
+      -> int
+  {
+    return CompareKey<Comp, kNodeRecKey>(key, key_len, GetKeyAddr(meta), meta.key_len);
   }
 
   /**

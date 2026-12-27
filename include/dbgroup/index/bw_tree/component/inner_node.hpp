@@ -44,8 +44,7 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
-  using Base::GetRecordKey;
-  using Base::kLess;
+  using Base::CompareRecordKey;
   using Base::meta_arr_;
   using Base::rec_num_;
 
@@ -153,6 +152,7 @@ class InnerNode : public NodeHeader<Key, Comp>
    * `closed` is true) the specified key.
    *
    * @param key A target key.
+   * @param key_len The length of the search key.
    * @param closed A flag for including the same key.
    * @return The position of the searched index-entry.
    */
@@ -160,6 +160,7 @@ class InnerNode : public NodeHeader<Key, Comp>
   auto
   SearchChild(  //
       const Key& key,
+      const size_t key_len,
       const bool closed) const  //
       -> size_t
   {
@@ -167,11 +168,10 @@ class InnerNode : public NodeHeader<Key, Comp>
     auto end_pos = static_cast<int64_t>(rec_num_) - 1;
     while (begin_pos <= end_pos) {
       const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto index_key = GetRecordKey(meta_arr_[pos]);
-
-      if (kLess(key, index_key)) {  // a target key is in a left side
+      const auto cmp = CompareRecordKey(key, key_len, meta_arr_[pos]);
+      if (cmp < 0) {  // a target key is in a left side
         end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (kLess(index_key, key)) {  // a target key is in a right side
+      } else if (cmp > 0) {  // a target key is in a right side
         begin_pos = static_cast<int64_t>(pos) + 1;
       } else {  // find an equivalent key
         begin_pos = static_cast<int64_t>(pos + static_cast<size_t>(closed));

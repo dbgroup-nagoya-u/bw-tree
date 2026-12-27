@@ -357,8 +357,8 @@ class BwTree
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, kClosed, moves);
-    return ReadPayload(key, stack, moves, out);
+    ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, key_len, kClosed, moves);
+    return ReadPayload(key, key_len, stack, moves, out);
   }
 
   /**
@@ -490,9 +490,9 @@ class BwTree
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    SearchNode(stack, key, kClosed, moves);
+    SearchNode(stack, key, key_len, kClosed, moves);
     while (true) {
-      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, moves, cur);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, key_len, stack, moves, cur);
       const auto found = rc == ReturnCode::kRecordFound;
       DeltaRec* delta{};
       int64_t diff{};
@@ -573,9 +573,9 @@ class BwTree
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    SearchNode(stack, key, kClosed, moves);
+    SearchNode(stack, key, key_len, kClosed, moves);
     while (true) {
-      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, moves, old);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, key_len, stack, moves, old);
       if (rc == ReturnCode::kRecordFound) {
         FreeDelta(insert_d);
         return false;
@@ -642,9 +642,9 @@ class BwTree
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    SearchNode(stack, key, kClosed, moves);
+    SearchNode(stack, key, key_len, kClosed, moves);
     while (true) {
-      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, moves, cur);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, key_len, stack, moves, cur);
       if (rc == ReturnCode::kRecordNotFound) {
         if (modify_d) {
           FreeDelta(modify_d);
@@ -709,9 +709,9 @@ class BwTree
     std::vector<PageID> stack{};
     stack.reserve(kExpectedTreeHeight);
     SiblingMoves moves{};
-    SearchNode(stack, key, kClosed, moves);
+    SearchNode(stack, key, key_len, kClosed, moves);
     while (true) {
-      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, stack, moves, out);
+      auto [head, rc, is_lowest] = GetHeadWithKeyCheck(key, key_len, stack, moves, out);
       if (rc == ReturnCode::kRecordNotFound) {
         FreeDelta(delete_d);
         return false;
@@ -1479,6 +1479,7 @@ class BwTree
    *
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in] key A search key.
+   * @param[in] key_len The length of the search key.
    * @param[in] closed A flag for indicating closed/open-interval.
    * @param[in,out] moves The horizontal moves of this search.
    * @param[in] level The level of a target node.
@@ -1490,6 +1491,7 @@ class BwTree
   SearchNode(  //
       std::vector<PageID>& stack,
       const Key& key,
+      const size_t key_len,
       const bool closed,
       SiblingMoves& moves,
       const size_t level = 0)  //
@@ -1508,7 +1510,7 @@ class BwTree
         stack.clear();
         continue;
       }
-      SearchChild(key, closed, stack, moves);
+      SearchChild(key, key_len, closed, stack, moves);
     }
   }
 
@@ -1521,6 +1523,7 @@ class BwTree
    * merging by retrying (and aborts the merging after a deadline).
    *
    * @param key A search key.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -1532,15 +1535,16 @@ class BwTree
   void
   SearchChild(  //
       const Key& key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)
   {
     const auto* head = mapping_table_->template Load<DeltaRec>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      const auto rc = DeltaChain::SearchChildNode(head, key, closed, out_ptr);
+      const auto rc = DeltaChain::SearchChildNode(head, key, key_len, closed, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        if (MoveToSibling(out_ptr, &key, closed, stack, moves)) return;
+        if (MoveToSibling(out_ptr, &key, key_len, closed, stack, moves)) return;
         head = mapping_table_->template Load<DeltaRec>(stack.back());
         continue;
       }
@@ -1550,7 +1554,7 @@ class BwTree
         stack.emplace_back(entry_d->template GetPayload<PageID>());
       } else {  // reach a base node
         const auto* node = reinterpret_cast<const InnerNode*>(out_ptr);
-        stack.emplace_back(node->GetChild(node->SearchChild(key, closed)));
+        stack.emplace_back(node->GetChild(node->SearchChild(key, key_len, closed)));
       }
       return;
     }
@@ -1561,6 +1565,7 @@ class BwTree
    *
    * @param pid The page ID of a node to be searched next.
    * @param key A search key (`nullptr` for searching the rightmost node).
+   * @param key_len The length of the search key (ignored if `key` is `nullptr`).
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -1574,6 +1579,7 @@ class BwTree
   MoveToSibling(  //
       const PageID pid,
       const Key* key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)  //
@@ -1588,7 +1594,7 @@ class BwTree
     const auto* head = mapping_table_->template Load<DeltaRec>(cur_pid);
     if (head->GetDeltaType() == DeltaType::kRemoveNode  //
         && head->template GetPayload<PageID>() == pid   //
-        && ReadOnlyOps::IsMergeAborted(*mapping_table_, cur_pid, head, key, closed)) {
+        && ReadOnlyOps::IsMergeAborted(*mapping_table_, cur_pid, head, key, key_len, closed)) {
       RestoreRemovedNode(cur_pid, head);
       return false;  // retry the restored node
     }
@@ -1631,6 +1637,7 @@ class BwTree
    * payload.
    *
    * @param[in] key A search key.
+   * @param[in] key_len The length of the search key.
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in,out] moves The horizontal moves of this search.
    * @param[out] out A buffer for storing a read payload (ignored if nullptr).
@@ -1640,6 +1647,7 @@ class BwTree
   auto
   ReadPayload(  //
       const Key& key,
+      const size_t key_len,
       std::vector<PageID>& stack,
       SiblingMoves& moves,
       PayloadBuf* const out)  //
@@ -1647,7 +1655,7 @@ class BwTree
   {
     const auto* head = mapping_table_->template Load<DeltaRec>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      switch (DeltaChain::SearchRecord(head, key, out_ptr)) {
+      switch (DeltaChain::SearchRecord(head, key, key_len, out_ptr)) {
         case ReturnCode::kRecordFound: {
           if (out) {
             const auto* delta = reinterpret_cast<const DeltaRec*>(out_ptr);
@@ -1660,10 +1668,10 @@ class BwTree
         }
         [[unlikely]] case ReturnCode::kKeyIsInSibling: {
           head = ReadOnlyOps::MoveToSibling(  //
-              *mapping_table_, out_ptr, &key, kClosed, stack, moves);
+              *mapping_table_, out_ptr, &key, key_len, kClosed, stack, moves);
           if (!head) {
             if (stack.empty()) {
-              ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, kClosed, moves);
+              ReadOnlyOps::SearchNode(*mapping_table_, root_, stack, key, key_len, kClosed, moves);
             }
             head = mapping_table_->template Load<DeltaRec>(stack.back());
           }
@@ -1673,7 +1681,7 @@ class BwTree
         case ReturnCode::kReachMergedNode:
         default: {
           const auto* node = reinterpret_cast<const LeafNode*>(out_ptr);
-          const auto [rc, pos] = node->SearchRecord(key);
+          const auto [rc, pos] = node->SearchRecord(key, key_len);
           if (rc != ReturnCode::kRecordFound) return false;
           if (out) {
             out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
@@ -1688,6 +1696,7 @@ class BwTree
    * @brief Get the head pointer of a logical node and check key existence.
    *
    * @param[in] key A search key.
+   * @param[in] key_len The length of the search key.
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in,out] moves The horizontal moves of this search.
    * @param[out] out A buffer for storing an existing payload (ignored if
@@ -1700,6 +1709,7 @@ class BwTree
   auto
   GetHeadWithKeyCheck(  //
       const Key& key,
+      const size_t key_len,
       std::vector<PageID>& stack,
       SiblingMoves& moves,
       PayloadBuf* const out = nullptr)  //
@@ -1707,7 +1717,7 @@ class BwTree
   {
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = LoadValidHead(stack);
-      auto rc = DeltaChain::SearchRecord(head, key, out_ptr);
+      auto rc = DeltaChain::SearchRecord(head, key, key_len, out_ptr);
       auto is_lowest = false;
       switch (rc) {
         case ReturnCode::kRecordFound: {
@@ -1723,8 +1733,8 @@ class BwTree
           break;
         }
         [[unlikely]] case ReturnCode::kKeyIsInSibling: {
-          if (MoveToSibling(out_ptr, &key, kClosed, stack, moves)) {
-            SearchNode(stack, key, kClosed, moves);
+          if (MoveToSibling(out_ptr, &key, key_len, kClosed, stack, moves)) {
+            SearchNode(stack, key, key_len, kClosed, moves);
           }
           continue;
         }
@@ -1734,7 +1744,7 @@ class BwTree
           const auto* node = reinterpret_cast<const LeafNode*>(out_ptr);
           const auto is_bottom = rc == ReturnCode::kReachBaseNode;
           size_t pos{};
-          std::tie(rc, pos) = node->SearchRecord(key);
+          std::tie(rc, pos) = node->SearchRecord(key, key_len);
           if (rc == ReturnCode::kRecordFound && out) {
             out->len = static_cast<uint32_t>(node->CopyPayload(pos, out->data));
           }
@@ -1750,6 +1760,7 @@ class BwTree
    * @brief Get the head pointer of a logical node.
    *
    * @param key A search key.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -1758,6 +1769,7 @@ class BwTree
   auto
   GetHead(  //
       const Key& key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)  //
@@ -1765,12 +1777,12 @@ class BwTree
   {
     for (uintptr_t out_ptr{}; true;) {
       const auto* head = LoadValidHead(stack);
-      if (DeltaChain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
+      if (DeltaChain::Validate(head, key, key_len, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
           [[likely]] {
         return head;
       }
-      if (MoveToSibling(out_ptr, &key, closed, stack, moves)) {
-        SearchNode(stack, key, closed, moves, head->GetLevel());
+      if (MoveToSibling(out_ptr, &key, key_len, closed, stack, moves)) {
+        SearchNode(stack, key, key_len, closed, moves, head->GetLevel());
       }
     }
   }
@@ -2057,13 +2069,13 @@ class BwTree
     const auto key = CopyLowKey(node, key_buf);
     SiblingMoves moves{};
     while (true) {
-      if (!SearchNode(stack, key, kClosed, moves, level)) [[unlikely]] {  // split the root
+      if (!SearchNode(stack, key, key_len, kClosed, moves, level)) [[unlikely]] {  // split the root
         if (!TryRootSplit(entry_d, l_pid)) continue;
         FreeDelta(entry_d);
         break;
       }
 
-      const auto* parent_head = GetHead(key, kClosed, stack, moves);
+      const auto* parent_head = GetHead(key, key_len, kClosed, stack, moves);
       entry_d->SetNext(parent_head, rec_len, 1);
       if (!mapping_table_->CAS(stack.back(), parent_head, entry_d)) [[unlikely]] {
         continue;  // the top of the stack is still in the parent level
@@ -2368,9 +2380,9 @@ class BwTree
     const auto del_key = CopyLowKey(removed_node, key_buf);
     auto deleted = false;
     SiblingMoves moves{};
-    while (SearchNode(stack, del_key, kClosed, moves, level)) {
-      const auto* head = GetHead(del_key, kClosed, stack, moves);
-      if (!DeltaChain::CanDeleteIndexEntry(head, del_key, removed_pid)) {
+    while (SearchNode(stack, del_key, key_len, kClosed, moves, level)) {
+      const auto* head = GetHead(del_key, key_len, kClosed, stack, moves);
+      if (!DeltaChain::CanDeleteIndexEntry(head, del_key, key_len, removed_pid)) {
         break;
       }
 

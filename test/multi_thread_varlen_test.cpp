@@ -21,11 +21,27 @@
 #include <gtest/gtest.h>
 
 // our libraries
+#include <dbgroup/index/utility.hpp>
 #include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>
 #include <dbgroup/index_fixtures/utility.hpp>
 
 namespace dbgroup::index::test
 {
+/*############################################################################*
+ * Global classes
+ *############################################################################*/
+
+/**
+ * @brief Variable-length keys that are compared without copying.
+ *
+ */
+struct InPlaceVar {
+  using Data = char*;
+  using Comp = CompareAsCString;
+};
+static_assert(InPlaceComparable<InPlaceVar::Comp, InPlaceVar::Data>);
+static_assert(!InPlaceComparable<Var::Comp, Var::Data>);
+
 /*############################################################################*
  * Instantiation of type-parameterized tests
  *############################################################################*/
@@ -33,10 +49,11 @@ namespace dbgroup::index::test
 template <class K, class V, class C, class... Others>
 using Index = ::dbgroup::index::bw_tree::BwTree<K, V, C, Others...>;
 
-using TestTargets = ::testing::Types<  //
-    IndexInfo<Index, Var, UInt8>,      // varlen keys
-    IndexInfo<Index, UInt8, VarPay>,   // varlen payloads
-    IndexInfo<Index, Var, VarPay>      // varlen keys/payloads
+using TestTargets = ::testing::Types<    //
+    IndexInfo<Index, Var, UInt8>,        // varlen keys
+    IndexInfo<Index, UInt8, VarPay>,     // varlen payloads
+    IndexInfo<Index, Var, VarPay>,       // varlen keys/payloads
+    IndexInfo<Index, InPlaceVar, UInt8>  // varlen keys compared in place
     >;
 INSTANTIATE_TYPED_TEST_SUITE_P(BwTreeVarlen, IndexMultiThreadFixture, TestTargets);
 
