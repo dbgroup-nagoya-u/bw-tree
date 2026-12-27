@@ -18,6 +18,7 @@
 #define BW_TREE_DBGROUP_INDEX_BW_TREE_COMPONENT_NODE_HEADER_HPP_
 
 // C++ standard libraries
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -261,7 +262,7 @@ class NodeHeader : public PageHeader<Key, Comp>
   }
 
   /**
-   * @brief Get the position of a specified key by using binary search.
+   * @brief Get the position of a specified key.
    *
    * If there is no specified key in this node, this returns the minimum
    * position that is greater than the specified key.
@@ -281,22 +282,10 @@ class NodeHeader : public PageHeader<Key, Comp>
       -> std::pair<ReturnCode, size_t>
   {
     // the leftmost record in the leftmost inner node does not have a key
-    auto begin_pos = static_cast<int64_t>(level_ > 0 && leftmost_);
-    auto end_pos = static_cast<int64_t>(rec_num_) - 1;
-    while (begin_pos <= end_pos) {
-      const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto cmp = CompareRecordKey(key, key_len, meta_arr_[pos]);
-      if (cmp < 0) {  // a target key is in a left side
-        end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (cmp > 0) {  // a target key is in a right side
-        begin_pos = static_cast<int64_t>(pos) + 1;
-      } else {  // find an equivalent key
-        // a logically deleted record only remains as a lowest key
-        return {meta_arr_[pos].deleted ? kRecordNotFound : kRecordFound, pos};
-      }
-    }
-
-    return {kRecordNotFound, static_cast<size_t>(begin_pos)};
+    const auto begin_pos = static_cast<size_t>(level_ > 0 && leftmost_);
+    const auto [found, pos] = SearchPosition(key, key_len, begin_pos);
+    // a logically deleted record only remains as a lowest key
+    return {found && !meta_arr_[pos].deleted ? kRecordFound : kRecordNotFound, pos};
   }
 
   /*##########################################################################*
@@ -584,6 +573,17 @@ class NodeHeader : public PageHeader<Key, Comp>
   /// @brief A comparator for keys.
   static constexpr Comp kLess{};
 
+  /// @brief The maximum size of keys for linear search.
+  static constexpr size_t kMaxLinearSearchKeySize = 64;
+
+  /// @brief A flag for using linear search in nodes with a few small keys.
+  static constexpr bool kUseLinearSearch =
+      !IsVarLenData<Key>() && kMaxKeyLen <= kMaxLinearSearchKeySize;
+
+  /// @brief The maximum number of records to be searched linearly (64 for keys
+  /// of up to 8 bytes, and inversely proportional to the size of larger keys).
+  static constexpr size_t kMaxLinearSearchNum = 512 / std::max<size_t>(kMaxKeyLen, kWordSize);
+
   /*##########################################################################*
    * Internal constructors
    *##########################################################################*/
@@ -690,6 +690,97 @@ class NodeHeader : public PageHeader<Key, Comp>
       -> int
   {
     return CompareKey<Comp, kNodeRecKey>(key, key_len, GetKeyAddr(meta), meta.key_len);
+  }
+
+  /**
+   * @brief Get the position of a search key.
+   *
+   * @param key A search key.
+   * @param key_len The length of the search key.
+   * @param begin_pos The begin position of the search space.
+   * @retval 1st: true if a record has the search key (even if the record has
+   * been deleted logically).
+   * @retval 1st: false otherwise.
+   * @retval 2nd: The position of a found record.
+   * @note If no record has the search key, this returns the minimum position
+   * greater than the search key.
+   */
+  [[nodiscard]]
+  auto
+  SearchPosition(  //
+      const Key& key,
+      const size_t key_len,
+      const size_t begin_pos) const  //
+      -> std::pair<bool, size_t>
+  {
+    if constexpr (kUseLinearSearch) {
+      if (rec_num_ <= begin_pos + kMaxLinearSearchNum) {
+        return SearchLinearly(key, key_len, begin_pos);
+      }
+    }
+    return SearchBinary(key, key_len, begin_pos);
+  }
+
+  /**
+   * @brief Get the position of a search key by checking records from the front.
+   *
+   * @param key A search key.
+   * @param key_len The length of the search key.
+   * @param pos The begin position of the search space.
+   * @return The same as `SearchPosition`.
+   */
+  [[nodiscard]]
+  auto
+  SearchLinearly(  //
+      const Key& key,
+      const size_t key_len,
+      size_t pos) const  //
+      -> std::pair<bool, size_t>
+  {
+    const size_t rec_num = rec_num_;
+    for (; pos < rec_num; ++pos) {
+      const auto meta = meta_arr_[pos];
+      if constexpr (InPlaceComparable<Comp, Key>) {
+        const auto cmp = CompareRecordKey(key, key_len, meta);
+        if (cmp <= 0) return {cmp == 0, pos};
+      } else {
+        const auto index_key = GetRecordKey(meta);
+        if (!kLess(index_key, key)) return {!kLess(key, index_key), pos};
+      }
+    }
+    return {false, pos};
+  }
+
+  /**
+   * @brief Get the position of a search key using binary search.
+   *
+   * @param key A search key.
+   * @param key_len The length of the search key.
+   * @param first The begin position of the search space.
+   * @return The same as `SearchPosition`.
+   */
+  [[nodiscard]]
+  auto
+  SearchBinary(  //
+      const Key& key,
+      const size_t key_len,
+      const size_t first) const  //
+      -> std::pair<bool, size_t>
+  {
+    auto begin_pos = static_cast<int64_t>(first);
+    auto end_pos = static_cast<int64_t>(rec_num_) - 1;
+    while (begin_pos <= end_pos) {
+      const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
+      const auto cmp = CompareRecordKey(key, key_len, meta_arr_[pos]);
+      if (cmp < 0) {  // a target key is in a left side
+        end_pos = static_cast<int64_t>(pos) - 1;
+      } else if (cmp > 0) {  // a target key is in a right side
+        begin_pos = static_cast<int64_t>(pos) + 1;
+      } else {  // find an equivalent key
+        return {true, pos};
+      }
+    }
+    return {false, static_cast<size_t>(begin_pos)};
   }
 
   /**

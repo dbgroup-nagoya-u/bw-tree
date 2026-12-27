@@ -108,7 +108,7 @@ We provide the same read/write APIs for the implemented indexes. See [here](http
 
 ### Comparators for In-Place Comparison
 
-This library loads stored keys and passes them to `operator()` of a comparator by default. Fixed-length keys and variable-length keys that require alignment are copied in this step. If a comparator also has `CompareInPlace` (i.e., it satisfies the `::dbgroup::index::InPlaceComparable` concept in [cpp-utility](https://github.com/dbgroup-nagoya-u/cpp-utility)), searches in base nodes and delta chains use this function to compare keys without copying them, and one call is sufficient to check whether keys are equivalent. This is effective for variable-length keys, which are used by specializing `::dbgroup::index::IsVarLenData`, and large fixed-length keys.
+This library loads stored keys and passes them to `operator()` of a comparator by default. Fixed-length keys and variable-length keys that require alignment are copied in this step. If a comparator also has `CompareInPlace` (i.e., it satisfies the `::dbgroup::index::InPlaceComparable` concept in [cpp-utility](https://github.com/dbgroup-nagoya-u/cpp-utility)), searches in base nodes and delta chains use this function to compare keys without copying them, and one call is sufficient to check whether keys are equivalent. This is effective for variable-length keys, which are used by specializing `::dbgroup::index::IsVarLenData`, and large fixed-length keys. Note that base nodes with a few fixed-length keys (at most 512 bytes in total) of up to 64 bytes are searched linearly instead of using binary search.
 
 ```cpp
 struct Comp {

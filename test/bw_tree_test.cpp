@@ -933,7 +933,11 @@ class BwTreeFixedKeyTest : public ::testing::Test
 {
 };
 
-using FixedKeys = ::testing::Types<FixedKey<16>, FixedKey<64>>;
+using FixedKeys = ::testing::Types<  //
+    FixedKey<16>,                    // small nodes are searched linearly
+    FixedKey<64>,                    // small nodes are searched linearly
+    FixedKey<128>                    // every node is searched with binary search
+    >;
 TYPED_TEST_SUITE(BwTreeFixedKeyTest, FixedKeys);
 
 TYPED_TEST(BwTreeFixedKeyTest, RecordsAreSortedByInPlaceComparators)
@@ -949,7 +953,7 @@ TYPED_TEST(BwTreeFixedKeyTest, RecordsAreSortedByInPlaceComparators)
     return key;
   };
 
-  FixedIndex index{};
+  FixedIndex index{kPageSize};
   typename FixedIndex::PayloadBuf buf{};
   Comp::call_num_ = 0;
 

@@ -19,7 +19,6 @@
 
 // C++ standard libraries
 #include <cstddef>
-#include <cstdint>
 
 // local sources
 #include "dbgroup/index/bw_tree/component/common.hpp"
@@ -44,9 +43,8 @@ class InnerNode : public NodeHeader<Key, Comp>
    *##########################################################################*/
 
   using Base = NodeHeader<Key, Comp>;
-  using Base::CompareRecordKey;
   using Base::meta_arr_;
-  using Base::rec_num_;
+  using Base::SearchPosition;
 
  public:
   /*##########################################################################*
@@ -164,22 +162,8 @@ class InnerNode : public NodeHeader<Key, Comp>
       const bool closed) const  //
       -> size_t
   {
-    int64_t begin_pos = 1;
-    auto end_pos = static_cast<int64_t>(rec_num_) - 1;
-    while (begin_pos <= end_pos) {
-      const auto pos = static_cast<size_t>(begin_pos + end_pos) >> 1UL;
-      const auto cmp = CompareRecordKey(key, key_len, meta_arr_[pos]);
-      if (cmp < 0) {  // a target key is in a left side
-        end_pos = static_cast<int64_t>(pos) - 1;
-      } else if (cmp > 0) {  // a target key is in a right side
-        begin_pos = static_cast<int64_t>(pos) + 1;
-      } else {  // find an equivalent key
-        begin_pos = static_cast<int64_t>(pos + static_cast<size_t>(closed));
-        break;
-      }
-    }
-
-    return static_cast<size_t>(begin_pos - 1);
+    const auto [found, pos] = SearchPosition(key, key_len, 1);
+    return found && closed ? pos : pos - 1;
   }
 
  private:
