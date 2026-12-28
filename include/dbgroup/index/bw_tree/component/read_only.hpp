@@ -124,6 +124,7 @@ class ReadOnly
    * @param[in] root The page ID of the root node of a tree.
    * @param[in,out] stack A stack of traversed nodes.
    * @param[in] key A search key.
+   * @param[in] key_len The length of the search key.
    * @param[in] closed A flag for indicating closed/open-interval.
    * @param[in,out] moves The horizontal moves of this search.
    * @param[in] level The level of a target node.
@@ -137,6 +138,7 @@ class ReadOnly
       const std::atomic_uint64_t& root,
       std::vector<PageID>& stack,
       const Key& key,
+      const size_t key_len,
       const bool closed,
       SiblingMoves& moves,
       const size_t level = 0)  //
@@ -155,7 +157,7 @@ class ReadOnly
         stack.clear();
         continue;
       }
-      SearchChild(mapping_table, key, closed, stack, moves);
+      SearchChild(mapping_table, key, key_len, closed, stack, moves);
     }
   }
 
@@ -165,6 +167,7 @@ class ReadOnly
    * @param mapping_table A mapping table of a tree.
    * @param root The page ID of the root node of a tree.
    * @param key A search key.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -175,6 +178,7 @@ class ReadOnly
       const MappingTable& mapping_table,
       const std::atomic_uint64_t& root,
       const Key& key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)  //
@@ -182,14 +186,15 @@ class ReadOnly
   {
     const auto* head = mapping_table.template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      if (Chain::Validate(head, key, closed, out_ptr) != ReturnCode::kKeyIsInSibling) [[likely]] {
+      if (Chain::Validate(head, key, key_len, closed, out_ptr) != ReturnCode::kKeyIsInSibling)
+          [[likely]] {
         return head;
       }
       const auto level = head->GetLevel();
-      head = MoveToSibling(mapping_table, out_ptr, &key, closed, stack, moves);
+      head = MoveToSibling(mapping_table, out_ptr, &key, key_len, closed, stack, moves);
       if (!head) {
         if (stack.empty()) {
-          SearchNode(mapping_table, root, stack, key, closed, moves, level);
+          SearchNode(mapping_table, root, stack, key, key_len, closed, moves, level);
         }
         head = mapping_table.template Load<Delta>(stack.back());
       }
@@ -203,6 +208,7 @@ class ReadOnly
    * @param mapping_table A mapping table of a tree.
    * @param pid The page ID of a node to be searched next.
    * @param key A search key (`nullptr` for searching the rightmost node).
+   * @param key_len The length of the search key (ignored if `key` is `nullptr`).
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -219,6 +225,7 @@ class ReadOnly
       const MappingTable& mapping_table,
       const PageID pid,
       const Key* key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)  //
@@ -240,7 +247,7 @@ class ReadOnly
       }
     } else if (head->GetDeltaType() == DeltaType::kRemoveNode  //
                && head->template GetPayload<PageID>() == pid   //
-               && IsMergeAborted(mapping_table, cur_pid, head, key, closed)) {
+               && IsMergeAborted(mapping_table, cur_pid, head, key, key_len, closed)) {
       return head->GetNext();  // read the removed node without restoring it
     }
 
@@ -288,6 +295,7 @@ class ReadOnly
    * @param r_pid The page ID of a removed node.
    * @param remove_d The remove-node delta of the node.
    * @param key A search key (`nullptr` for searching the rightmost node).
+   * @param key_len The length of the search key (ignored if `key` is `nullptr`).
    * @param closed A flag for indicating closed/open-interval.
    * @retval true If merging has been aborted.
    * @retval false If merging has been committed, it is in progress, or this
@@ -299,6 +307,7 @@ class ReadOnly
       const PageID r_pid,
       const Delta* remove_d,
       const Key* key,
+      const size_t key_len,
       const bool closed)  //
       -> bool
   {
@@ -306,7 +315,7 @@ class ReadOnly
     for (size_t i = 0; i <= kMaxSiblingMoves; ++i) {
       const auto* head = mapping_table.template Load<Delta>(pid);
       uintptr_t out_ptr{};
-      const auto rc = key ? Chain::Validate(head, *key, closed, out_ptr)
+      const auto rc = key ? Chain::Validate(head, *key, key_len, closed, out_ptr)
                           : Chain::SearchRightmost(head, out_ptr);
       if (rc != ReturnCode::kKeyIsInSibling || out_ptr == pid) return false;
       if (out_ptr == r_pid) return true;
@@ -330,6 +339,7 @@ class ReadOnly
    *
    * @param mapping_table A mapping table of a tree.
    * @param key A search key.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open-interval.
    * @param stack A stack of traversed nodes.
    * @param moves The horizontal moves of this search.
@@ -342,15 +352,16 @@ class ReadOnly
   SearchChild(  //
       const MappingTable& mapping_table,
       const Key& key,
+      const size_t key_len,
       const bool closed,
       std::vector<PageID>& stack,
       SiblingMoves& moves)
   {
     const auto* head = mapping_table.template Load<Delta>(stack.back());
     for (uintptr_t out_ptr{}; true;) {
-      const auto rc = Chain::SearchChildNode(head, key, closed, out_ptr);
+      const auto rc = Chain::SearchChildNode(head, key, key_len, closed, out_ptr);
       if (rc == ReturnCode::kKeyIsInSibling) [[unlikely]] {
-        head = MoveToSibling(mapping_table, out_ptr, &key, closed, stack, moves);
+        head = MoveToSibling(mapping_table, out_ptr, &key, key_len, closed, stack, moves);
         if (stack.empty()) return;  // traverse the tree from the root again
         if (!head) {
           head = mapping_table.template Load<Delta>(stack.back());
@@ -363,7 +374,7 @@ class ReadOnly
         stack.emplace_back(entry_d->template GetPayload<PageID>());
       } else {  // reach a base node
         const auto* node = reinterpret_cast<const Inner*>(out_ptr);
-        stack.emplace_back(node->GetChild(node->SearchChild(key, closed)));
+        stack.emplace_back(node->GetChild(node->SearchChild(key, key_len, closed)));
       }
       return;
     }

@@ -538,23 +538,25 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
 
   /**
    * @param key A target key to be compared.
+   * @param key_len The length of the search key.
    * @retval true If the key of this record is the same as a given one.
    * @retval false Otherwise.
    */
   [[nodiscard]]
   auto
-  HasSameKey(                //
-      const Key& key) const  //
+  HasSameKey(  //
+      const Key& key,
+      const size_t key_len) const  //
       -> bool
   {
-    const auto rec_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    return !kLess(key, rec_key) && !kLess(rec_key, key);
+    return CompareKey<Comp, kDeltaCompKey>(key, key_len, GetKeyAddr(meta_), meta_.key_len) == 0;
   }
 
   /**
    * @brief Check whether a given key is in the key range of this record.
    *
    * @param key A target key to be compared.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open intervals (false checks
    * keys just less than a given key).
    * @retval true If the key is in the range (i.e., `low <= key < high` for
@@ -565,23 +567,22 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   auto
   Include(  //
       const Key& key,
+      const size_t key_len,
       const bool closed) const  //
       -> bool
   {
-    const auto low_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(meta_), meta_.key_len);
-    if (kLess(key, low_key) || (!closed && !kLess(low_key, key))) return false;
-
-    const auto key_len = high_meta_.key_len;
-    if (key_len == 0) return true;
-
-    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return closed ? kLess(key, high_key) : !kLess(high_key, key);
+    const auto* low_addr = GetKeyAddr(meta_);
+    const auto is_lower =
+        closed ? IsLessThan<Comp, kDeltaCompKey>(key, key_len, low_addr, meta_.key_len)
+               : !IsGreaterThan<Comp, kDeltaCompKey>(key, key_len, low_addr, meta_.key_len);
+    return !is_lower && !IsInSibling(key, key_len, closed);
   }
 
   /**
    * @brief Check whether a given key is beyond the key range of this record.
    *
    * @param key A target key to be compared.
+   * @param key_len The length of the search key.
    * @param closed A flag for indicating closed/open intervals (false checks
    * keys just less than a given key).
    * @retval true If a given key is greater than or equal to (or greater than
@@ -592,14 +593,16 @@ class DeltaRecord : public PageHeader<Key_t, Comp_t>
   auto
   IsInSibling(  //
       const Key& key,
+      const size_t key_len,
       const bool closed) const  //
       -> bool
   {
-    const auto key_len = high_meta_.key_len;
-    if (key_len == 0) return false;
+    const auto hk_len = high_meta_.key_len;
+    if (hk_len == 0) return false;
 
-    const auto high_key = LoadKey<Key, kDeltaCompKey>(GetKeyAddr(high_meta_), key_len);
-    return closed ? !kLess(key, high_key) : kLess(high_key, key);
+    const auto* high_addr = GetKeyAddr(high_meta_);
+    return closed ? !IsLessThan<Comp, kDeltaCompKey>(key, key_len, high_addr, hk_len)
+                  : IsGreaterThan<Comp, kDeltaCompKey>(key, key_len, high_addr, hk_len);
   }
 
   /**

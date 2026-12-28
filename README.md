@@ -40,12 +40,11 @@ Please refer to [index-fixtures](https://github.com/dbgroup-nagoya-u/index-fixtu
 ### Build and Run Unit Tests
 
 ```bash
-mkdir build && cd build
-cmake .. \
+cmake -S . -B build/release \
   -DCMAKE_BUILD_TYPE=Release \
   -DBW_TREE_BUILD_TESTS=ON
-cmake --build . --parallel --config Release
-ctest -C Release
+cmake --build build/release --parallel
+ctest --test-dir build/release
 ```
 
 ## Usage
@@ -92,7 +91,7 @@ auto tree = BwTree_t::Builder{}
 
 `BwTreeFixLen::Builder` provides the same setters, and its `Build` returns `std::unique_ptr<BwTreeFixLen>`.
 
-- `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store records of the maximum size.
+- `SetPageSize`: The page size for each node (default: `4096`). This must be a power of two in [512, 65536] and large enough to store three records of the maximum size (e.g., 1024-byte pages can store keys of up to 256 bytes with 8-byte payloads).
 - `SetGCInterval`: The interval of garbage collection in milliseconds (default: `100`).
 - `SetGCThreadNum`: The number of worker threads for garbage collection (default: `2`).
 - `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 128)`, e.g., `4` for 512-byte pages and `10` for 4096-byte pages). This threshold must be in [1, 64].
@@ -106,6 +105,21 @@ If any parameter is invalid, `Build` throws `std::invalid_argument`.
 ### Read/Write APIs
 
 We provide the same read/write APIs for the implemented indexes. See [here](https://github.com/dbgroup-nagoya-u/index-benchmark/wiki/Common-APIs-for-Index-Implementations) for common APIs and usage examples.
+
+### Comparators for In-Place Comparison
+
+This library loads stored keys and passes them to `operator()` of a comparator by default. Fixed-length keys and variable-length keys that require alignment are copied in this step. If a comparator also has `CompareInPlace` (i.e., it satisfies the `::dbgroup::index::InPlaceComparable` concept in [cpp-utility](https://github.com/dbgroup-nagoya-u/cpp-utility)), searches in base nodes and delta chains use this function to compare keys without copying them, and one call is sufficient to check whether keys are equivalent. This is effective for variable-length keys, which are used by specializing `::dbgroup::index::IsVarLenData`, and large fixed-length keys. Note that base nodes with a few fixed-length keys (at most 512 bytes in total) of up to 64 bytes are searched linearly instead of using binary search.
+
+```cpp
+struct Comp {
+  auto operator()(const Key& lhs, const Key& rhs) const noexcept -> bool;  // lhs < rhs
+
+  // return a negative value, zero, or a positive value if key is less than, equal to, or greater than index_key
+  auto CompareInPlace(const Key& key, size_t key_len, const void* index_key, size_t index_key_len) const noexcept -> int;
+};
+```
+
+`CompareInPlace` must have the same order as `operator()`. This function must read only `[index_key, index_key + index_key_len)`. Since `index_key` may be unaligned, the alignment of keys must be one (e.g., strings and packed structures); otherwise, providing `CompareInPlace` causes a compile error. `::dbgroup::index::CompareAsCString` provides this function for null-terminated strings.
 
 ## Acknowledgments
 

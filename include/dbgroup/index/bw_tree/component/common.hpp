@@ -236,6 +236,107 @@ LoadKey(  //
 }
 
 /**
+ * @brief Compare a search key with a serialized key.
+ *
+ * @tparam Comp A comparator class.
+ * @tparam kBufID The ID of a thread-local buffer for variable-length keys.
+ * @tparam Key A target key class.
+ * @param key A search key.
+ * @param key_len The length of the search key.
+ * @param addr The address of a serialized key.
+ * @param index_key_len The length of the serialized key.
+ * @retval A negative value if the search key is less than the serialized key.
+ * @retval Zero if the keys are equivalent.
+ * @retval A positive value if the search key is greater than the serialized
+ * key.
+ * @note The serialized key is not copied if the comparator can compare it in
+ * place.
+ */
+template <class Comp, KeyBufID kBufID, class Key>
+[[nodiscard]]
+auto
+CompareKey(  //
+    const Key& key,
+    [[maybe_unused]] const size_t key_len,
+    const void* addr,
+    const size_t index_key_len)  //
+    -> int
+{
+  constexpr Comp kLess{};
+  if constexpr (InPlaceComparable<Comp, Key>) {
+    return kLess.CompareInPlace(key, key_len, addr, index_key_len);
+  } else {
+    const auto index_key = LoadKey<Key, kBufID>(addr, index_key_len);
+    if (kLess(key, index_key)) return -1;
+    return static_cast<int>(kLess(index_key, key));
+  }
+}
+
+/**
+ * @brief Check whether a search key is less than a serialized key.
+ *
+ * @tparam Comp A comparator class.
+ * @tparam kBufID The ID of a thread-local buffer for variable-length keys.
+ * @tparam Key A target key class.
+ * @param key A search key.
+ * @param key_len The length of the search key.
+ * @param addr The address of a serialized key.
+ * @param index_key_len The length of the serialized key.
+ * @retval true If the search key is less than the serialized key.
+ * @retval false Otherwise.
+ * @see CompareKey
+ */
+template <class Comp, KeyBufID kBufID, class Key>
+[[nodiscard]]
+auto
+IsLessThan(  //
+    const Key& key,
+    [[maybe_unused]] const size_t key_len,
+    const void* addr,
+    const size_t index_key_len)  //
+    -> bool
+{
+  constexpr Comp kLess{};
+  if constexpr (InPlaceComparable<Comp, Key>) {
+    return kLess.CompareInPlace(key, key_len, addr, index_key_len) < 0;
+  } else {
+    return kLess(key, LoadKey<Key, kBufID>(addr, index_key_len));
+  }
+}
+
+/**
+ * @brief Check whether a search key is greater than a serialized key.
+ *
+ * @tparam Comp A comparator class.
+ * @tparam kBufID The ID of a thread-local buffer for variable-length keys.
+ * @tparam Key A target key class.
+ * @param key A search key.
+ * @param key_len The length of the search key.
+ * @param addr The address of a serialized key.
+ * @param index_key_len The length of the serialized key.
+ * @retval true If the search key is greater than the serialized key.
+ * @retval false Otherwise.
+ * @see CompareKey
+ */
+template <class Comp, KeyBufID kBufID, class Key>
+[[nodiscard]]
+auto
+IsGreaterThan(  //
+    const Key& key,
+    [[maybe_unused]] const size_t key_len,
+    const void* addr,
+    const size_t index_key_len)  //
+    -> bool
+{
+  constexpr Comp kLess{};
+  if constexpr (InPlaceComparable<Comp, Key>) {
+    return kLess.CompareInPlace(key, key_len, addr, index_key_len) > 0;
+  } else {
+    return kLess(LoadKey<Key, kBufID>(addr, index_key_len), key);
+  }
+}
+
+/**
  * @brief Store a key into a given address.
  *
  * @tparam Key A target key class.
