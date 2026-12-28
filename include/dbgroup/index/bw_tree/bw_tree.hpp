@@ -2036,7 +2036,7 @@ class BwTree
     }
     AddToGC(head);
     stack.pop_back();  // remove the split child node to modify its parent node
-    InsertIndexEntry(r_node, r_pid, l_pid, stack);
+    InsertIndexEntry(r_node, r_pid, stack);
   }
 
   /**
@@ -2044,8 +2044,6 @@ class BwTree
    *
    * @param node A node whose key range is used for the index-entry.
    * @param pid The page ID of the node.
-   * @param l_pid The page ID of the left sibling of the node (used for
-   * splitting the root).
    * @param stack A stack of traversed nodes (its top is the parent or one of
    * its ancestors).
    */
@@ -2053,7 +2051,6 @@ class BwTree
   InsertIndexEntry(  //
       const NodeHeader* node,
       const PageID pid,
-      const PageID l_pid,
       std::vector<PageID>& stack)
   {
     auto* entry_d = new (AllocDelta(DeltaRec::GetDeltaSize(node)))  //
@@ -2070,7 +2067,7 @@ class BwTree
     SiblingMoves moves{};
     while (true) {
       if (!SearchNode(stack, key, key_len, kClosed, moves, level)) [[unlikely]] {  // split the root
-        if (!TryRootSplit(entry_d, l_pid)) continue;
+        if (!TryRootSplit(entry_d)) continue;
         FreeDelta(entry_d);
         break;
       }
@@ -2089,20 +2086,25 @@ class BwTree
   }
 
   /**
-   * @brief Perform splitting a root node.
+   * @brief Try installing a new root node that has a given index-entry.
    *
    * @param entry_d An insert-entry delta record.
-   * @param old_pid A logical node ID of an old root node.
-   * @retval true If splitting succeeds.
-   * @retval false Otherwise.
+   * @retval true If the new root node is installed.
+   * @retval false If this tree already has the level of the index-entry.
+   * @note The left child of the new root is the current root, which is always the
+   * leftmost node in its level, even if the split node is another one. If other
+   * threads have not inserted the index-entries of nodes between the children,
+   * these nodes are reachable via sibling links. Thus, threads do not wait for
+   * the thread that split the root first.
    */
   auto
-  TryRootSplit(  //
-      const DeltaRec* entry_d,
-      const PageID old_pid)  //
+  TryRootSplit(                 //
+      const DeltaRec* entry_d)  //
       -> bool
   {
-    if (root_.load(kRelaxed) != old_pid) return false;
+    const auto old_pid = root_.load(kRelaxed);
+    const auto root_level = mapping_table_->template Load<Header>(old_pid)->GetLevel();
+    if (root_level + 1 != entry_d->GetLevel()) return false;
 
     auto* new_root = new (AllocNode()) InnerNode{entry_d, old_pid, page_size_};
     const auto new_pid = mapping_table_->ReservePageID();
@@ -2110,7 +2112,7 @@ class BwTree
     auto expected = old_pid;
     if (root_.compare_exchange_strong(expected, new_pid, kRelease, kRelaxed)) return true;
 
-    // other threads have split the root node, so release the unused one
+    // other threads have installed a new root node, so release the unused one
     mapping_table_->Store(new_pid, nullptr);
     mapping_table_->DeletePageID(new_pid);
     FreeNode(new_root);
@@ -2175,7 +2177,7 @@ class BwTree
     if (!merge_d) {
       // other threads have aborted merging, so insert the deleted index-entry
       RestoreRemovedNode(r_pid, remove_d);
-      InsertIndexEntry(sib_node, r_pid, l_pid, p_stack);
+      InsertIndexEntry(sib_node, r_pid, p_stack);
       return;
     }
     if (remove_d->MarkMergeCommitted()) {  // the parent has been consolidated
