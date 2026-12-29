@@ -250,6 +250,9 @@ constexpr size_t kSmallPageSize = 512;
 /// @brief The page size for testing builders.
 constexpr size_t kPageSize = 1024;
 
+/// @brief The page size for variable-length keys and payloads.
+constexpr size_t kLargePageSize = 2048;
+
 /// @brief The size threshold for invoking a merge-operation in builder tests.
 constexpr size_t kMinNodeSize = kPageSize / 8;
 
@@ -1432,7 +1435,7 @@ TEST(BwTreeIteratorTest, IteratorsReturnVariableLengthData)
   constexpr size_t kNum = 1000;
   constexpr size_t kMaxLen = kMaxVarPaySize < 64 ? kMaxVarPaySize : 64;
 
-  VarIndex index{};
+  VarIndex index{kLargePageSize};
   std::vector<std::byte> payload(kMaxLen);
   for (size_t id = 0; id < kNum; ++id) {
     auto key = MakeVarKey(id);
@@ -1464,7 +1467,7 @@ TEST(BwTreeIteratorTest, IteratorsRetainCopiedEndKeys)
   constexpr size_t kMiddle = kRecNum / 2;
   constexpr size_t kEnd = kRecNum - 10;
 
-  VarIndex index{};
+  VarIndex index{kLargePageSize};
   std::vector<std::byte> payload(kLen);
   for (size_t id = 0; id < kRecNum; ++id) {
     auto key = MakeVarKey(id);

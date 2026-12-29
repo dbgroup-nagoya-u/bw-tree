@@ -27,7 +27,7 @@ namespace dbgroup::index::bw_tree
  *############################################################################*/
 
 /// @brief The default page size of each node.
-constexpr size_t kDefaultPageSize = 4096;
+constexpr size_t kDefaultPageSize = 1024;
 
 /// @brief The minimum page size of nodes.
 constexpr size_t kMinNodePageSize = 512;

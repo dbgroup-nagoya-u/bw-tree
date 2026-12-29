@@ -25,6 +25,9 @@
 #include <dbgroup/index_fixtures/index_fixture_multi_thread.hpp>
 #include <dbgroup/index_fixtures/utility.hpp>
 
+// local sources
+#include "dbgroup/index/bw_tree/utility.hpp"
+
 namespace dbgroup::index::test
 {
 /*############################################################################*
@@ -49,11 +52,37 @@ static_assert(!InPlaceComparable<Var::Comp, Var::Data>);
 template <class K, class V, class C, class... Others>
 using Index = ::dbgroup::index::bw_tree::BwTree<K, V, C, Others...>;
 
-using TestTargets = ::testing::Types<    //
-    IndexInfo<Index, Var, UInt8>,        // varlen keys
-    IndexInfo<Index, UInt8, VarPay>,     // varlen payloads
-    IndexInfo<Index, Var, VarPay>,       // varlen keys/payloads
-    IndexInfo<Index, InPlaceVar, UInt8>  // varlen keys compared in place
+/**
+ * @brief An index with pages for variable-length keys and payloads.
+ *
+ * The default pages are too small for records in which both keys and payloads
+ * have the maximum size.
+ */
+template <class K, class V, class C>
+class LargePageIndex : public Index<K, V, C>
+{
+ public:
+  /*##########################################################################*
+   * Public classes
+   *##########################################################################*/
+
+  /// @brief A builder that uses large pages by default.
+  struct Builder : public Index<K, V, C>::template BuilderFor<LargePageIndex> {
+    Builder() { this->SetPageSize(2 * ::dbgroup::index::bw_tree::kDefaultPageSize); }
+  };
+
+  /*##########################################################################*
+   * Public constructors and assignment operators
+   *##########################################################################*/
+
+  using Index<K, V, C>::Index;
+};
+
+using TestTargets = ::testing::Types<        //
+    IndexInfo<Index, Var, UInt8>,            // varlen keys
+    IndexInfo<Index, UInt8, VarPay>,         // varlen payloads
+    IndexInfo<LargePageIndex, Var, VarPay>,  // varlen keys/payloads
+    IndexInfo<Index, InPlaceVar, UInt8>      // varlen keys compared in place
     >;
 INSTANTIATE_TYPED_TEST_SUITE_P(BwTreeVarlen, IndexMultiThreadFixture, TestTargets);
 
