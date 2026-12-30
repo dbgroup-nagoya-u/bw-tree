@@ -52,7 +52,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     memory-manager
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager"
-    GIT_TAG "0ab87f98a92d3de106dd1ce3fcf5af83a4b65edc" # v0.9.0
+    GIT_TAG "f57cc527833bc97f17abafd0637952a1591d5b45" # v0.9.1
   )
   FetchContent_MakeAvailable(memory-manager)
 
