@@ -80,8 +80,9 @@ using BwTree_t = ::dbgroup::index::bw_tree::BwTree<uint64_t, uint64_t>;
 
 auto tree = BwTree_t::Builder{}
                 .SetPageSize(8192)
-                .SetGCInterval(10)
-                .SetGCThreadNum(1)
+                .SetGCInterval(100)
+                .SetGCThreadNum(2)
+                .SetReuseCapacity(256)
                 .SetDeltaRecordThreshold(10)
                 .SetMinNodeSize(1024)
                 .SetMaxMergedSize(4096)
@@ -92,8 +93,9 @@ auto tree = BwTree_t::Builder{}
 `BwTreeFixLen::Builder` provides the same setters, and its `Build` returns `std::unique_ptr<BwTreeFixLen>`.
 
 - `SetPageSize`: The page size for each node (default: `1024`). This must be a power of two in [512, 65536] and large enough to store three records of the maximum size (e.g., 1024-byte pages can store keys of up to 256 bytes with 8-byte payloads). With the default maximum sizes of variable-length data, indexes with both variable-length keys and payloads require 2048-byte or larger pages.
-- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `100`).
-- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `2`).
+- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `10`).
+- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `8`). If you construct many Bw-trees, share a mapping table by `SetMappingTable` because each standalone Bw-tree has its own threads.
+- `SetReuseCapacity`: The maximum number of garbage-collected pages that each thread keeps for reuse, which is applied to base nodes and delta records separately (default: `kUnlimitedReuseCapacity`, i.e., no limit). Since these pages are supplied at every interval of garbage collection, a small value makes threads allocate most pages newly in update-intensive workloads. Values of `508` or more also do not limit the number of pages.
 - `SetDeltaRecordThreshold`: Invoking consolidation if the number of delta records exceeds this threshold (default: `2 * log2(page_size / 128)`, e.g., `6` for 1024-byte pages and `10` for 4096-byte pages). This threshold must be in [1, 64].
 - `SetMinNodeSize`: Invoking a merge-operation if the size of a node becomes lower than this threshold (default: `page_size / 8` or the maximum size of merged nodes if smaller). This threshold must not exceed the maximum size of merged nodes.
 - `SetMaxMergedSize`: Merging a node with its right sibling only if their total size does not exceed this threshold (default: `page_size / 2`). This threshold must not exceed the page size.
@@ -101,6 +103,16 @@ auto tree = BwTree_t::Builder{}
 - `SetMappingTable`: A mapping table shared with other indexes. If it is set, the Bw-tree shares the table and its garbage collector, and so the page size and the parameters of garbage collection are ignored. In this case, you are responsible for releasing the garbage collector and the mapping table in a correct order.
 
 If any parameter is invalid, `Build` throws `std::invalid_argument`.
+
+#### Tuning Garbage Collection
+
+Every update generates garbage (i.e., delta records and consolidated nodes), and so **memory usage can keep increasing under excessive updates** if garbage collection cannot keep up with them. The default parameters may be insufficient for update-intensive workloads with many threads. If memory usage keeps increasing in your workload, tune the parameters of garbage collection as follows:
+
+- Increase the number of worker threads (`SetGCThreadNum`) first, especially on machines with many cores.
+- Keep the interval (`SetGCInterval`) short because garbage generated during each interval remains in memory at least until the next collection.
+- Do not set a small value to `SetReuseCapacity`. Pages exceeding the capacity are released and allocated again, which slows down both garbage collection and updates.
+
+If you use `SetMappingTable`, set these parameters to the shared garbage collector instead because its own default values are used.
 
 ### Read/Write APIs
 

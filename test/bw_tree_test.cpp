@@ -648,6 +648,7 @@ TEST(BwTreeBuilderTest, BuiltIndexesWithAllParametersStoreRecords)
                    .SetPageSize(kPageSize)
                    .SetGCInterval(1)
                    .SetGCThreadNum(2)
+                   .SetReuseCapacity(1024)
                    .SetDeltaRecordThreshold(2)
                    .SetMinNodeSize(kMinNodeSize)
                    .SetMaxMergedSize(kMaxMergedSize)
@@ -669,7 +670,11 @@ TEST(BwTreeBuilderTest, BuiltIndexesWithAllParametersStoreRecords)
 
 TEST(BwTreeBuilderTest, BuiltFixLenIndexesStoreRecords)
 {
-  auto index = FixLenIndex::Builder{}.SetPageSize(kPageSize).SetGCInterval(1).Build();
+  auto index = FixLenIndex::Builder{}
+                   .SetPageSize(kPageSize)
+                   .SetGCInterval(1)
+                   .SetReuseCapacity(0)  // do not reuse pages
+                   .Build();
   static_assert(std::is_same_v<decltype(index), std::unique_ptr<FixLenIndex>>);
   ASSERT_TRUE(index);
   for (uint64_t key = 0; key < kRecNum; ++key) {

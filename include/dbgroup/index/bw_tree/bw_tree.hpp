@@ -203,6 +203,9 @@ class BwTree
    * `page_size / 2`).
    * @param helping_wait_us The time for waiting for other threads before
    * helping their SMOs [us] (default: `kDefaultHelpingWaitTime`).
+   * @param reuse_capacity The maximum number of reusable pages for each thread
+   * and page type, i.e., base nodes and delta records (default:
+   * `kDefaultReuseCapacity`).
    * @throws std::invalid_argument If the page size, the threshold of delta
    * records, the maximum size of merged nodes, or the size threshold for
    * invoking a merge-operation is invalid.
@@ -216,14 +219,15 @@ class BwTree
       const std::optional<size_t> delta_threshold = std::nullopt,
       const std::optional<size_t> min_node_size = std::nullopt,
       const std::optional<size_t> max_merged_size = std::nullopt,
-      const size_t helping_wait_us = kDefaultHelpingWaitTime)
+      const size_t helping_wait_us = kDefaultHelpingWaitTime,
+      const size_t reuse_capacity = kDefaultReuseCapacity)
       : page_size_{VerifyPageSize(page_size)}
       , delta_threshold_{VerifyDeltaThreshold(delta_threshold, page_size_)}
       , max_merged_size_{VerifyMaxMergedSize(max_merged_size, page_size_)}
       , min_node_size_{VerifyMinNodeSize(min_node_size, page_size_, max_merged_size_)}
       , helping_wait_time_{static_cast<int64_t>(helping_wait_us)}
       , mapping_table_{std::make_shared<MappingTable>(
-            page_size_, std::make_shared<NodeGC>(gc_interval_ms, gc_thread_num))}
+            page_size_, std::make_shared<NodeGC>(gc_interval_ms, gc_thread_num, reuse_capacity))}
       , is_standalone_{true}
   {
     CreateEmptyRoot();
@@ -924,7 +928,7 @@ class BwTree
       }
       return std::make_unique<T>(                    //
           page_size_, gc_interval_, gc_thread_num_,  //
-          delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_);
+          delta_threshold_, min_node_size_, max_merged_size_, helping_wait_time_, reuse_capacity_);
     }
 
     /*########################################################################*
@@ -970,6 +974,24 @@ class BwTree
         -> BuilderFor&
     {
       gc_thread_num_ = gc_thread_num;
+      return *this;
+    }
+
+    /**
+     * @param reuse_capacity The maximum number of reusable pages for each thread
+     * and page type (i.e., base nodes and delta records).
+     * @return Oneself.
+     * @note This value is ignored if a mapping table is set.
+     * @note The garbage collector compares this value with the number of pages
+     * in each internal list, and so values not less than the capacity of a list
+     * (508 pages) do not limit the number of reusable pages.
+     */
+    auto
+    SetReuseCapacity(                          //
+        const size_t reuse_capacity) noexcept  //
+        -> BuilderFor&
+    {
+      reuse_capacity_ = reuse_capacity;
       return *this;
     }
 
@@ -1055,6 +1077,9 @@ class BwTree
 
     /// @brief The number of threads for garbage collection.
     size_t gc_thread_num_{kDefaultGCThreadNum};
+
+    /// @brief The maximum number of reusable pages for each thread and page type.
+    size_t reuse_capacity_{kDefaultReuseCapacity};
 
     /// @brief The number of delta records for invoking consolidation (the
     /// default value is computed from the page size if not set).
