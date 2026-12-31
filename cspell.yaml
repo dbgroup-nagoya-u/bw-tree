@@ -27,12 +27,16 @@ words:
   - bulkload
   - bulkloaded
   - bulkloading
+  - coprime
   - ctest
   - dbgroup
   - endfunction
+  - getconf
   - JPNP
   - KAKENHI
   - NEDO
+  - NPROCESSORS
+  - ONLN
   - STREQ
   - STREQUAL
   - varlen

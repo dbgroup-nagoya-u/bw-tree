@@ -19,6 +19,7 @@
 
 // C++ standard libraries
 #include <cstddef>
+#include <limits>
 
 namespace dbgroup::index::bw_tree
 {
@@ -27,7 +28,7 @@ namespace dbgroup::index::bw_tree
  *############################################################################*/
 
 /// @brief The default page size of each node.
-constexpr size_t kDefaultPageSize = 4096;
+constexpr size_t kDefaultPageSize = 1024;
 
 /// @brief The minimum page size of nodes.
 constexpr size_t kMinNodePageSize = 512;
@@ -54,10 +55,17 @@ constexpr double kDefaultLeafFillFactor = 0.9;
 constexpr double kDefaultInnerFillFactor = 0.9;
 
 /// @brief The default time interval for garbage collection [ms].
-constexpr size_t kDefaultGCTime = 100;
+constexpr size_t kDefaultGCTime = 10;
 
 /// @brief The default number of worker threads for garbage collection.
-constexpr size_t kDefaultGCThreadNum = 2;
+constexpr size_t kDefaultGCThreadNum = 8;
+
+/// @brief A capacity for keeping all the garbage-collected pages for reuse.
+constexpr size_t kUnlimitedReuseCapacity = std::numeric_limits<size_t>::max();
+
+/// @brief The default maximum number of reusable pages for each thread and page
+/// type (i.e., base nodes and delta records).
+constexpr size_t kDefaultReuseCapacity = kUnlimitedReuseCapacity;
 
 /*############################################################################*
  * Tuning parameters for Bw-tree

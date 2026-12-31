@@ -250,6 +250,9 @@ constexpr size_t kSmallPageSize = 512;
 /// @brief The page size for testing builders.
 constexpr size_t kPageSize = 1024;
 
+/// @brief The page size for variable-length keys and payloads.
+constexpr size_t kLargePageSize = 2048;
+
 /// @brief The size threshold for invoking a merge-operation in builder tests.
 constexpr size_t kMinNodeSize = kPageSize / 8;
 
@@ -645,6 +648,7 @@ TEST(BwTreeBuilderTest, BuiltIndexesWithAllParametersStoreRecords)
                    .SetPageSize(kPageSize)
                    .SetGCInterval(1)
                    .SetGCThreadNum(2)
+                   .SetReuseCapacity(1024)
                    .SetDeltaRecordThreshold(2)
                    .SetMinNodeSize(kMinNodeSize)
                    .SetMaxMergedSize(kMaxMergedSize)
@@ -666,7 +670,11 @@ TEST(BwTreeBuilderTest, BuiltIndexesWithAllParametersStoreRecords)
 
 TEST(BwTreeBuilderTest, BuiltFixLenIndexesStoreRecords)
 {
-  auto index = FixLenIndex::Builder{}.SetPageSize(kPageSize).SetGCInterval(1).Build();
+  auto index = FixLenIndex::Builder{}
+                   .SetPageSize(kPageSize)
+                   .SetGCInterval(1)
+                   .SetReuseCapacity(0)  // do not reuse pages
+                   .Build();
   static_assert(std::is_same_v<decltype(index), std::unique_ptr<FixLenIndex>>);
   ASSERT_TRUE(index);
   for (uint64_t key = 0; key < kRecNum; ++key) {
@@ -1432,7 +1440,7 @@ TEST(BwTreeIteratorTest, IteratorsReturnVariableLengthData)
   constexpr size_t kNum = 1000;
   constexpr size_t kMaxLen = kMaxVarPaySize < 64 ? kMaxVarPaySize : 64;
 
-  VarIndex index{};
+  VarIndex index{kLargePageSize};
   std::vector<std::byte> payload(kMaxLen);
   for (size_t id = 0; id < kNum; ++id) {
     auto key = MakeVarKey(id);
@@ -1464,7 +1472,7 @@ TEST(BwTreeIteratorTest, IteratorsRetainCopiedEndKeys)
   constexpr size_t kMiddle = kRecNum / 2;
   constexpr size_t kEnd = kRecNum - 10;
 
-  VarIndex index{};
+  VarIndex index{kLargePageSize};
   std::vector<std::byte> payload(kLen);
   for (size_t id = 0; id < kRecNum; ++id) {
     auto key = MakeVarKey(id);
